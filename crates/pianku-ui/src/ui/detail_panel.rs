@@ -2,6 +2,7 @@
 //! metadata editing dialog, clip list, and cloud/file actions.
 
 use crate::format::{fmt_bytes, fmt_duration};
+use crate::privacy::{blurred_image, blurred_title_bars};
 use crate::runtime::UiRuntime;
 use crate::state::AppStore;
 use crate::theme::PianKuPalette;
@@ -105,8 +106,14 @@ fn render_video_detail_body(
     cx: &mut Context<crate::ui::shell::AppShell>,
 ) -> impl IntoElement {
     let theme = cx.theme();
+    let privacy = store.read(cx).privacy_mode;
     let core = UiRuntime::global(cx).core();
     let cover_path = core.resolve_asset_path(&video.cover);
+    let blurred_cover = if privacy {
+        cover_path.as_deref().and_then(blurred_image)
+    } else {
+        None
+    };
     let has_local = video.file_status == "available";
     let has_cloud = video.storage_mode == "cloud" || video.storage_mode == "both";
 
@@ -159,8 +166,15 @@ fn render_video_detail_body(
                 .border_1()
                 .border_color(theme.border)
                 .overflow_hidden()
-                .when_some(cover_path, |el, p| {
-                    el.child(img(p).size_full().object_fit(ObjectFit::Cover))
+                .when(!privacy, |el| {
+                    el.when_some(cover_path, |el, p| {
+                        el.child(img(p).size_full().object_fit(ObjectFit::Cover))
+                    })
+                })
+                .when(privacy, |el| {
+                    el.when_some(blurred_cover, |el, b| {
+                        el.child(img(b).size_full().object_fit(ObjectFit::Cover))
+                    })
                 })
                 .child(
                     div().absolute().bottom_2().right_2().child(
@@ -176,7 +190,9 @@ fn render_video_detail_body(
                 ),
         )
         // Title & Code
-        .child(
+        .child(if privacy {
+            blurred_title_bars(true, theme).into_any_element()
+        } else {
             v_flex()
                 .gap_1()
                 .child(
@@ -196,8 +212,9 @@ fn render_video_detail_body(
                                 .child(video.jp_title.clone()),
                         )
                     },
-                ),
-        )
+                )
+                .into_any_element()
+        })
         // Primary Actions: Play + Clipper Workbench
         .child(
             h_flex()

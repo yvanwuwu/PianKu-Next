@@ -1,6 +1,7 @@
 pub mod actresses_view;
 pub mod cloud_view;
 pub mod detail_panel;
+pub mod download_popover;
 pub mod downloads_view;
 pub mod library_view;
 pub mod nav_rail;

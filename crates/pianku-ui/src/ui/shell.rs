@@ -7,9 +7,9 @@ use crate::state::{AppStore, StoreEvent};
 use crate::theme::apply_theme;
 use crate::ui::{
     actresses_view::render_actresses_view, cloud_view::render_cloud_view,
-    detail_panel::render_detail_panel, downloads_view::render_downloads_view,
-    library_view::render_library_view, nav_rail::render_nav_rail,
-    settings_view::render_settings_view, title_bar::render_title_bar,
+    detail_panel::render_detail_panel, download_popover::render_download_popover_overlay,
+    downloads_view::render_downloads_view, library_view::render_library_view,
+    nav_rail::render_nav_rail, settings_view::render_settings_view, title_bar::render_title_bar,
     uploads_view::render_uploads_view, windows,
 };
 use gpui_kit::{
@@ -118,7 +118,13 @@ impl AppShell {
     }
 
     fn on_close_overlay(&mut self, _: &CloseOverlay, _: &mut Window, cx: &mut Context<Self>) {
-        self.store.update(cx, |s, cx| s.close_detail_panel(cx));
+        self.store.update(cx, |s, cx| {
+            if s.dl_popover_open {
+                s.close_dl_popover(cx);
+            } else {
+                s.close_detail_panel(cx);
+            }
+        });
     }
 
     fn on_play_selected(&mut self, _: &PlaySelected, _: &mut Window, cx: &mut Context<Self>) {
@@ -168,6 +174,7 @@ impl Render for AppShell {
         let state = self.store.read(cx);
         let active_tab = state.active_tab;
         let detail_open = state.detail_panel_open;
+        let dl_popover_open = state.dl_popover_open;
 
         let main_view = match active_tab {
             MainTab::Library => render_library_view(&self.store, &self.library_scroll, window, cx)
@@ -183,6 +190,7 @@ impl Render for AppShell {
         let fg = cx.theme().foreground;
 
         v_flex()
+            .relative()
             .size_full()
             .bg(bg)
             .text_color(fg)
@@ -236,5 +244,8 @@ impl Render for AppShell {
                         el.child(render_detail_panel(&self.store, window, cx))
                     }),
             )
+            .when(dl_popover_open, |el| {
+                el.child(render_download_popover_overlay(&self.store, window, cx))
+            })
     }
 }

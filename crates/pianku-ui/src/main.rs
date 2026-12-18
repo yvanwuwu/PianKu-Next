@@ -2,6 +2,7 @@
 
 mod actions;
 mod format;
+mod privacy;
 mod runtime;
 mod state;
 mod theme;

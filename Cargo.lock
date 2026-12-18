@@ -5188,6 +5188,7 @@ dependencies = [
  "anyhow",
  "embed-resource",
  "gpui-kit",
+ "image",
  "m3u8-protocol",
  "pianku-app",
  "pianku-core",

@@ -1,6 +1,7 @@
 //! Phase 4a: Actresses collection progress dashboard, profile editor, merge alias, and solo/collab video list.
 
 use crate::format::fmt_duration;
+use crate::privacy::blurred_image;
 use crate::runtime::UiRuntime;
 use crate::state::AppStore;
 use crate::theme::PianKuPalette;
@@ -152,6 +153,12 @@ fn render_actress_card(
     cx: &Context<crate::ui::shell::AppShell>,
 ) -> impl IntoElement {
     let theme = cx.theme();
+    let privacy = store.read(cx).privacy_mode;
+    let blurred_avatar = if privacy {
+        avatar_path.as_deref().and_then(blurred_image)
+    } else {
+        None
+    };
     let solo_done = is_solo_done(&actress);
     let collab_done = is_collab_done(&actress);
     let missing = effective_missing(&actress);
@@ -192,8 +199,15 @@ fn render_actress_card(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .when_some(avatar_path, |el, p| {
-                            el.child(img(p).size_full().object_fit(ObjectFit::Cover))
+                        .when(!privacy, |el| {
+                            el.when_some(avatar_path, |el, p| {
+                                el.child(img(p).size_full().object_fit(ObjectFit::Cover))
+                            })
+                        })
+                        .when(privacy, |el| {
+                            el.when_some(blurred_avatar, |el, b| {
+                                el.child(img(b).size_full().object_fit(ObjectFit::Cover))
+                            })
                         })
                         .when(actress.avatar.is_empty(), |el| {
                             el.text_sm()
@@ -277,7 +291,13 @@ fn render_actress_detail(
         return v_flex().p_6().child("未找到该演员").into_any_element();
     };
     let core = UiRuntime::global(cx).core();
+    let privacy = state.privacy_mode;
     let avatar = core.resolve_asset_path(&actress.avatar);
+    let blurred_avatar = if privacy {
+        avatar.as_deref().and_then(blurred_image)
+    } else {
+        None
+    };
     let av = state.selected_actress_videos.clone();
     let collab_filter = state.actress_collab_filter;
     let videos: Vec<_> = av
@@ -392,8 +412,15 @@ fn render_actress_detail(
                                 .rounded(px(999.0))
                                 .bg(theme.muted)
                                 .overflow_hidden()
-                                .when_some(avatar, |el, p| {
-                                    el.child(img(p).size_full().object_fit(ObjectFit::Cover))
+                                .when(!privacy, |el| {
+                                    el.when_some(avatar, |el, p| {
+                                        el.child(img(p).size_full().object_fit(ObjectFit::Cover))
+                                    })
+                                })
+                                .when(privacy, |el| {
+                                    el.when_some(blurred_avatar, |el, b| {
+                                        el.child(img(b).size_full().object_fit(ObjectFit::Cover))
+                                    })
                                 }),
                         )
                         .child(

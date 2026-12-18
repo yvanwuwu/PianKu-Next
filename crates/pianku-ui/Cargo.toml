@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 gpui-kit.workspace = true
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 m3u8-protocol.workspace = true
 pianku-app.workspace = true
 pianku-core.workspace = true

@@ -5,6 +5,7 @@
 //! - Clean Poster Cards: top-left dark code pill, bottom-right duration pill, 2-line title, blue actress + date
 
 use crate::format::{fmt_bytes, fmt_duration, fmt_unix_date};
+use crate::privacy::{blurred_image, blurred_title_bars, blurred_title_inline};
 use crate::runtime::UiRuntime;
 use crate::state::{AppStore, LayoutMode};
 use crate::theme::PianKuPalette;
@@ -594,12 +595,15 @@ fn render_video_card(
     let store_sel = store.clone();
     let store_actress = store.clone();
 
-    let display_title = if privacy_mode {
-        format!("{} ••••••••••••••••", video.code)
-    } else if video.title.is_empty() {
+    let display_title = if video.title.is_empty() {
         video.filename.clone()
     } else {
         video.title.clone()
+    };
+    let blurred_cover = if privacy_mode {
+        cover_path.as_deref().and_then(blurred_image)
+    } else {
+        None
     };
 
     v_flex()
@@ -637,24 +641,9 @@ fn render_video_card(
                     })
                 })
                 .when(privacy_mode, |el| {
-                    el.flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(theme.muted)
-                        .child(
-                            v_flex()
-                                .items_center()
-                                .gap_1()
-                                .child(
-                                    Icon::new(IconName::EyeOff).text_color(theme.muted_foreground),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child("隐私模式已遮罩"),
-                                ),
-                        )
+                    el.when_some(blurred_cover, |el, b| {
+                        el.child(img(b).size_full().object_fit(ObjectFit::Cover))
+                    })
                 })
                 // Top-left dark code badge + Top-right status badges (matching Screenshot 1)
                 .child(
@@ -720,7 +709,13 @@ fn render_video_card(
                 .py_2()
                 .justify_between()
                 .gap_1()
-                .child(
+                .child(if privacy_mode {
+                    div()
+                        .h(px(36.0))
+                        .w_full()
+                        .child(blurred_title_bars(true, theme))
+                        .into_any_element()
+                } else {
                     div()
                         .h(px(36.0))
                         .overflow_hidden()
@@ -728,8 +723,9 @@ fn render_video_card(
                         .line_height(px(18.0))
                         .font_weight(gpui_kit::FontWeight::MEDIUM)
                         .text_color(theme.foreground)
-                        .child(display_title),
-                )
+                        .child(display_title)
+                        .into_any_element()
+                })
                 .child(
                     h_flex()
                         .items_center()
@@ -806,6 +802,12 @@ fn render_video_list_row(
     let store_sel = store.clone();
     let store_play = store.clone();
 
+    let blurred_thumb = if privacy_mode {
+        cover_path.as_deref().and_then(blurred_image)
+    } else {
+        None
+    };
+
     div().w_full().pb_1p5().child(
         h_flex()
             .id(gpui_kit::SharedString::from(format!("vrow-{}", video.code)))
@@ -842,6 +844,11 @@ fn render_video_list_row(
                         el.when_some(cover_path, |el, p| {
                             el.child(img(p).size_full().object_fit(ObjectFit::Cover))
                         })
+                    })
+                    .when(privacy_mode, |el| {
+                        el.when_some(blurred_thumb, |el, b| {
+                            el.child(img(b).size_full().object_fit(ObjectFit::Cover))
+                        })
                     }),
             )
             .child(
@@ -857,17 +864,16 @@ fn render_video_list_row(
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .child(
+                    .child(if privacy_mode {
+                        blurred_title_inline(theme).into_any_element()
+                    } else {
                         div()
                             .text_sm()
                             .text_color(theme.foreground)
                             .truncate()
-                            .child(if privacy_mode {
-                                "••••••••••••".to_string()
-                            } else {
-                                video.title.clone()
-                            }),
-                    )
+                            .child(video.title.clone())
+                            .into_any_element()
+                    })
                     .child(
                         div()
                             .text_xs()

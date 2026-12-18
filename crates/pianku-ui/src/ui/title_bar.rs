@@ -3,7 +3,6 @@
 //! Privacy Mode switch (`Alt+P`), and circular Download/Task trigger button.
 
 use crate::state::AppStore;
-use crate::ui::windows;
 use gpui_kit::{
     App, Context, Entity, Image, ImageFormat, InteractiveElement, IntoElement, ObjectFit,
     ParentElement, StatefulInteractiveElement, Styled, StyledImage as _, Window,
@@ -35,14 +34,15 @@ pub fn render_title_bar(
 ) -> impl IntoElement {
     let state = store.read(cx);
     let privacy = state.privacy_mode;
+    let dl_open = state.dl_popover_open;
     let search_empty = state.video_query.query.is_empty();
     let active_dl = state.active_download_count();
     let active_ul = state.active_upload_count();
-    let total_tasks = active_dl + active_ul + state.active_job_count();
     let theme = cx.theme();
 
     let st_privacy = store.clone();
     let st_ul = store.clone();
+    let st_dl = store.clone();
 
     TitleBar::new().h(px(42.0)).child(
         h_flex()
@@ -130,7 +130,7 @@ pub fn render_title_bar(
                                 })
                                 .xsmall()
                                 .text_color(if privacy {
-                                    theme.primary
+                                    theme.warning
                                 } else {
                                     theme.muted_foreground
                                 }),
@@ -138,27 +138,32 @@ pub fn render_title_bar(
                             .child(
                                 div()
                                     .text_xs()
+                                    .font_weight(if privacy {
+                                        gpui_kit::FontWeight::MEDIUM
+                                    } else {
+                                        gpui_kit::FontWeight::NORMAL
+                                    })
                                     .text_color(if privacy {
-                                        theme.primary
+                                        theme.warning
                                     } else {
                                         theme.muted_foreground
                                     })
                                     .child("隐私模式"),
                             )
-                            // Pill switch track + thumb
+                            // Pill switch track + thumb (amber when active)
                             .child(
                                 h_flex()
-                                    .w(px(30.0))
-                                    .h(px(17.0))
+                                    .w(px(32.0))
+                                    .h(px(18.0))
                                     .p(px(2.0))
                                     .rounded(px(999.0))
                                     .items_center()
-                                    .when(privacy, |el| el.justify_end().bg(theme.primary))
+                                    .when(privacy, |el| el.justify_end().bg(theme.warning))
                                     .when(!privacy, |el| el.justify_start().bg(theme.border))
                                     .child(
                                         div()
-                                            .w(px(13.0))
-                                            .h(px(13.0))
+                                            .w(px(14.0))
+                                            .h(px(14.0))
                                             .rounded(px(999.0))
                                             .bg(rgb(0xFFFFFF)),
                                     ),
@@ -198,18 +203,18 @@ pub fn render_title_bar(
                     .child(
                         h_flex()
                             .id("titlebar-dl-trigger")
-                            .h(px(26.0))
-                            .min_w(px(26.0))
-                            .px(if total_tasks > 0 { px(7.0) } else { px(0.0) })
+                            .h(px(28.0))
+                            .min_w(px(28.0))
+                            .px(if active_dl > 0 { px(8.0) } else { px(0.0) })
                             .gap_1()
                             .rounded(px(999.0))
-                            .bg(if total_tasks > 0 {
+                            .bg(if dl_open || active_dl > 0 {
                                 theme.accent
                             } else {
                                 theme.popover
                             })
                             .border_1()
-                            .border_color(if total_tasks > 0 {
+                            .border_color(if dl_open || active_dl > 0 {
                                 theme.primary
                             } else {
                                 theme.border
@@ -217,24 +222,24 @@ pub fn render_title_bar(
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
-                            .hover(|s| s.bg(theme.muted))
-                            .on_click(|_, _, cx: &mut App| {
-                                windows::open_tasks_window(cx);
+                            .hover(|s| s.bg(theme.accent).border_color(theme.primary))
+                            .on_click(move |_, _, cx: &mut App| {
+                                st_dl.update(cx, |s, cx| s.toggle_dl_popover(cx));
                             })
                             .child(Icon::new(IconName::ArrowDown).xsmall().text_color(
-                                if total_tasks > 0 {
+                                if dl_open || active_dl > 0 {
                                     theme.primary
                                 } else {
                                     theme.muted_foreground
                                 },
                             ))
-                            .when(total_tasks > 0, |el| {
+                            .when(active_dl > 0, |el| {
                                 el.child(
                                     div()
                                         .text_xs()
                                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                         .text_color(theme.primary)
-                                        .child(total_tasks.to_string()),
+                                        .child(active_dl.to_string()),
                                 )
                             }),
                     ),

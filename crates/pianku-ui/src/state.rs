@@ -94,6 +94,7 @@ pub struct AppStore {
     pub detail_panel_open: bool,
     pub privacy_mode: bool,
     pub vertical_poster: bool,
+    pub dl_popover_open: bool,
 
     // Library & Video Wall
     pub snapshot: Option<Arc<LibrarySnapshot>>,
@@ -159,6 +160,7 @@ impl AppStore {
                 detail_panel_open: false,
                 privacy_mode: false,
                 vertical_poster: false,
+                dl_popover_open: false,
                 snapshot: initial_snap,
                 loading_snapshot: true,
                 video_query: VideoQuery::default(),
@@ -390,6 +392,21 @@ impl AppStore {
     pub fn toggle_vertical_poster(&mut self, cx: &mut Context<Self>) {
         self.vertical_poster = !self.vertical_poster;
         cx.notify();
+    }
+
+    pub fn toggle_dl_popover(&mut self, cx: &mut Context<Self>) {
+        self.dl_popover_open = !self.dl_popover_open;
+        if self.dl_popover_open {
+            self.refresh_m3u8_tasks(cx);
+        }
+        cx.notify();
+    }
+
+    pub fn close_dl_popover(&mut self, cx: &mut Context<Self>) {
+        if self.dl_popover_open {
+            self.dl_popover_open = false;
+            cx.notify();
+        }
     }
 
     pub fn reset_video_filters(&mut self, cx: &mut Context<Self>) {
