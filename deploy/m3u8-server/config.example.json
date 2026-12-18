@@ -1,0 +1,12 @@
+{
+  "listen_addr": "127.0.0.1:18889",
+  "api_token": "change-me",
+  "data_dir": "C:\\ProgramData\\pianku-m3u8",
+  "bin_dir": "C:\\ProgramData\\tunnel-dl\\dl\\bin",
+  "tmp_dir": null,
+  "gc_ttl_hours": 24,
+  "max_concurrent_jobs": 2,
+  "max_threads": 32,
+  "rate_limit_kib": 0,
+  "min_free_gb": 2.0
+}

@@ -1,0 +1,24 @@
+[package]
+name = "pianku-downloader"
+description = "m3u8 download client: queue, tunnel pull, mux, userscript push server."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+dirs.workspace = true
+futures-util.workspace = true
+m3u8-protocol.workspace = true
+pianku-core.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tar.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+urlencoding.workspace = true
+uuid.workspace = true

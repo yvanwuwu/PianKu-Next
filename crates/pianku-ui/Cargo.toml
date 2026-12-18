@@ -1,0 +1,25 @@
+[package]
+name = "pianku-ui"
+description = "PianKu-Next native desktop client powered by GPUI and gpui-kit."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "pianku"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+gpui-kit.workspace = true
+m3u8-protocol.workspace = true
+pianku-app.workspace = true
+pianku-core.workspace = true
+pianku-downloader.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+urlencoding.workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"

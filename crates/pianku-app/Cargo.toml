@@ -1,0 +1,20 @@
+[package]
+name = "pianku-app"
+description = "PianKu-Next UI-agnostic application layer: queries, actress stats, job registry, event bus, and full AppCore services."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+m3u8-protocol.workspace = true
+pianku-core.workspace = true
+pianku-downloader.workspace = true
+pianku-media.workspace = true
+serde.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+urlencoding.workspace = true
+uuid.workspace = true

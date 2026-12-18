@@ -1,0 +1,55 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/m3u8-protocol",
+    "crates/m3u8-server",
+    "crates/pianku-core",
+    "crates/pianku-app",
+    "crates/pianku-media",
+    "crates/pianku-downloader",
+    "crates/pianku-ui",
+]
+default-members = ["crates/pianku-ui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/yvanwuwu/PianKu-Next"
+
+[workspace.dependencies]
+anyhow = "1"
+axum = "0.8"
+dirs = "6"
+futures-util = "0.3"
+gpui-kit = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tar = "0.4"
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tower-http = { version = "0.6", features = ["cors"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+urlencoding = "2"
+uuid = { version = "1", features = ["v4"] }
+
+m3u8-protocol = { path = "crates/m3u8-protocol" }
+pianku-core = { path = "crates/pianku-core" }
+pianku-app = { path = "crates/pianku-app" }
+pianku-media = { path = "crates/pianku-media" }
+pianku-downloader = { path = "crates/pianku-downloader" }
+
+[profile.dev]
+# Keep dependencies fast in debug builds for smooth GPUI frame rates.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
+incremental = false

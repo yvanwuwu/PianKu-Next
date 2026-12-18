@@ -1,0 +1,10 @@
+[package]
+name = "m3u8-protocol"
+description = "Wire types between the PianKu client and the remote m3u8 server."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true

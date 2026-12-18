@@ -1,0 +1,31 @@
+[package]
+name = "m3u8-server"
+description = "Remote m3u8 download node for PianKu (downloads HLS on the server, packs a .tar, serves it with Range)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "pianku-m3u8-server"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+fs4 = "0.13"
+futures-util.workspace = true
+http-range-header = "0.4"
+m3u8-protocol.workspace = true
+regex = "1"
+serde.workspace = true
+serde_json.workspace = true
+tar.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tower = { version = "0.5", features = ["util"] }
