@@ -4,8 +4,8 @@
 
 use crate::state::AppStore;
 use gpui_kit::{
-    App, Context, Entity, Image, ImageFormat, InteractiveElement, IntoElement, ObjectFit,
-    ParentElement, StatefulInteractiveElement, Styled, StyledImage as _, Window,
+    App, Context, Entity, Image, ImageFormat, InteractiveElement, IntoElement, MouseButton,
+    ObjectFit, ParentElement, StatefulInteractiveElement, Styled, StyledImage as _, Window,
     component::{
         ActiveTheme as _, Icon, IconName, Sizable as _, TitleBar, h_flex,
         input::{Input, InputState},
@@ -119,6 +119,10 @@ pub fn render_title_bar(
                             .rounded(px(999.0))
                             .cursor_pointer()
                             .hover(|s| s.bg(theme.muted))
+                            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                                window.prevent_default();
+                                cx.stop_propagation();
+                            })
                             .on_click(move |_, _, cx: &mut App| {
                                 st_privacy.update(cx, |s, cx| s.toggle_privacy_mode(cx));
                             })
@@ -182,6 +186,10 @@ pub fn render_title_bar(
                                 .border_color(theme.primary)
                                 .items_center()
                                 .cursor_pointer()
+                                .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                                    window.prevent_default();
+                                    cx.stop_propagation();
+                                })
                                 .on_click(move |_, _, cx: &mut App| {
                                     st_ul.update(cx, |s, cx| {
                                         s.set_tab(pianku_app::MainTab::Uploads, cx);
@@ -223,6 +231,10 @@ pub fn render_title_bar(
                             .justify_center()
                             .cursor_pointer()
                             .hover(|s| s.bg(theme.accent).border_color(theme.primary))
+                            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                                window.prevent_default();
+                                cx.stop_propagation();
+                            })
                             .on_click(move |_, _, cx: &mut App| {
                                 st_dl.update(cx, |s, cx| s.toggle_dl_popover(cx));
                             })
