@@ -289,11 +289,17 @@ pub fn resolve_ffmpeg_bins(
         }
     }
 
-    // 2. Portable locations: <exe_dir>/data/bin/ffmpeg, {library_root}/.library/bin/ffmpeg, or next to PianKu binary
+    // 2. Portable / cached locations: <exe_dir>/data/bin/ffmpeg, <exe_dir>/data/cache/bin/ffmpeg,
+    //    {library_root}/.library/bin/ffmpeg, or next to PianKu binary
     let data_bin = portable_data_dir().join("bin").join(&ff_bin);
     if data_bin.is_file() {
         let probe = probe_sibling(&data_bin);
         return (data_bin, probe, "portable".to_string());
+    }
+    let cache_bin = portable_data_dir().join("cache").join("bin").join(&ff_bin);
+    if cache_bin.is_file() {
+        let probe = probe_sibling(&cache_bin);
+        return (cache_bin, probe, "portable".to_string());
     }
     if let Some(root) = library_root {
         let lib_bin = root.join(".library").join("bin").join(&ff_bin);

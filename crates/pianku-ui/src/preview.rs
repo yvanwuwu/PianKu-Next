@@ -51,6 +51,24 @@ pub async fn stream_clip_frames(
     ts_secs: f64,
     frame_tx: tokio::sync::mpsc::Sender<Arc<Image>>,
 ) {
+    // Zero-FFmpeg native Windows fallback via Media Foundation when ffmpeg.exe is absent
+    #[cfg(windows)]
+    if !ffmpeg_bin.is_file()
+        && std::process::Command::new(ffmpeg_bin)
+            .arg("-version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_err()
+    {
+        let path_str = file_path.to_string_lossy().to_string();
+        let _ = tokio::task::spawn_blocking(move || {
+            stream_clip_frames_mf_blocking(&path_str, ts_secs, frame_tx);
+        })
+        .await;
+        return;
+    }
+
     let mut cmd = Command::new(ffmpeg_bin);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
@@ -154,4 +172,47 @@ pub fn resolve_ffmpeg_path(library_root: Option<&Path>) -> PathBuf {
     let cfg = pianku_core::config::PianKuConfig::load();
     let (ffmpeg, _, _) = pianku_core::config::resolve_ffmpeg_bins(&cfg, library_root);
     ffmpeg
+}
+
+/// Zero-FFmpeg native Windows hover video preview powered by Media Foundation (`MfPlayer`).
+#[cfg(windows)]
+fn stream_clip_frames_mf_blocking(
+    file_path: &str,
+    ts_secs: f64,
+    frame_tx: tokio::sync::mpsc::Sender<Arc<Image>>,
+) {
+    let Ok(mut mf) = crate::mf_player::MfPlayer::new(file_path, ts_secs, 0.0, true, 1.0) else {
+        return;
+    };
+    let start = std::time::Instant::now();
+    let max_dur = std::time::Duration::from_secs_f64(CLIP_DURATION_SECS + 0.8);
+    let frame_step = std::time::Duration::from_millis((1000 / PREVIEW_FPS) as u64);
+
+    while start.elapsed() < max_dur && !frame_tx.is_closed() {
+        if let Some(rimg) = mf.render_frame_if_needed(400, 225)
+            && let Some(bgra) = rimg.as_bytes(0)
+        {
+            let sz = rimg.size(0);
+            let w = sz.width.0 as u32;
+            let h = sz.height.0 as u32;
+            if w > 0 && h > 0 && bgra.len() == (w as usize) * (h as usize) * 4 {
+                // Convert BGRA -> RGB for compact JPEG encoding
+                let mut rgb = Vec::with_capacity((w as usize) * (h as usize) * 3);
+                for px in bgra.chunks_exact(4) {
+                    rgb.push(px[2]);
+                    rgb.push(px[1]);
+                    rgb.push(px[0]);
+                }
+                let mut jpg = Vec::with_capacity(16 * 1024);
+                let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, 75);
+                if enc.encode(&rgb, w, h, image::ExtendedColorType::Rgb8).is_ok() {
+                    let img_arc = Arc::new(Image::from_bytes(ImageFormat::Jpeg, jpg));
+                    if frame_tx.blocking_send(img_arc).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+        std::thread::sleep(frame_step);
+    }
 }

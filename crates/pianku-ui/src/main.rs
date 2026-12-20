@@ -2,6 +2,8 @@
 
 mod actions;
 mod format;
+#[cfg(windows)]
+mod mf_player;
 mod mpv_player;
 mod preview;
 mod privacy;

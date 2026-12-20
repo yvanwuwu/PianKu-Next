@@ -231,7 +231,13 @@ unsafe extern "C" fn on_mpv_render_update(ctx: *mut c_void) {
     }
 }
 
-pub struct MpvPlayer {
+pub enum MpvPlayer {
+    #[cfg(windows)]
+    Native(crate::mf_player::MfPlayer),
+    LibMpv(LibMpvBackend),
+}
+
+pub struct LibMpvBackend {
     api: &'static MpvApi,
     ctx: *mut c_void,
     render_ctx: *mut c_void,
@@ -241,6 +247,170 @@ pub struct MpvPlayer {
 }
 
 impl MpvPlayer {
+    pub fn new(
+        media_target: &str,
+        initial_pos: f64,
+        initial_volume: f64,
+        initial_muted: bool,
+        initial_speed: f64,
+    ) -> Result<Self, String> {
+        // On Windows, prefer zero-DLL native Media Foundation (IMFMediaEngine + D3D11) for MP4/H.264.
+        #[cfg(windows)]
+        {
+            match crate::mf_player::MfPlayer::new(
+                media_target,
+                initial_pos,
+                initial_volume,
+                initial_muted,
+                initial_speed,
+            ) {
+                Ok(native) => return Ok(Self::Native(native)),
+                Err(mf_err) => {
+                    tracing::warn!("Windows Media Foundation player init failed, trying libmpv fallback: {mf_err}");
+                }
+            }
+        }
+        LibMpvBackend::new(
+            media_target,
+            initial_pos,
+            initial_volume,
+            initial_muted,
+            initial_speed,
+        )
+        .map(Self::LibMpv)
+    }
+
+    pub fn render_frame_if_needed(&mut self, target_w: u32, target_h: u32) -> Option<Arc<RenderImage>> {
+        match self {
+            #[cfg(windows)]
+            Self::Native(n) => n.render_frame_if_needed(target_w, target_h),
+            Self::LibMpv(m) => m.render_frame_if_needed(target_w, target_h),
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn set_pause(&self, paused: bool) {
+        match self {
+            #[cfg(windows)]
+            Self::Native(n) => n.set_pause(paused),
+            Self::LibMpv(m) => m.set_pause(paused),
+        }
+    }
+
+    pub fn is_paused(&self) -> bool {
+        match self {
+            #[cfg(windows)]
+            Self::Native(n) => n.is_paused(),
+            Self::LibMpv(m) => m.is_paused(),
+        }
+    }
+
+    pub fn toggle_pause(&self) -> bool {
+        match self {
+            #[cfg(windows)]
+            Self::Native(n) => n.toggle_pause(),
+            Self::LibMpv(m) => m.toggle_pause(),
+        }
+    }
+
+    pub fn seek_absolute(&mut self, secs: f64) {
+        match self {
+            #[cfg(windows)]
+            Self::Native(n) => n.seek_absolute(secs),
+            Self::LibMpv(m) => m.seek_absolute(secs),
+        }
+    }
+
+    pub fn seek_preview(&mut self, secs: f64) {
+        match self {
+            #[cfg(windows)]
+            Self::Native(n) => n.seek_preview(secs),
+            Self::LibMpv(m) => m.seek_preview(secs),
+        }
+    }
+
+    pub fn seek_relative(&mut self, delta: f64) {
+        match self {
+            #[cfg(windows)]
+            Self::Native(n) => n.seek_relative(delta),
+            Self::LibMpv(m) => m.seek_relative(delta),
+        }
+    }
+
+    pub fn frame_step(&mut self) {
+        match self {
+            #[cfg(windows)]
+            Self::Native(n) => n.frame_step(),
+            Self::LibMpv(m) => m.frame_step(),
+        }
+    }
+
+    pub fn frame_back_step(&mut self) {
+        match self {
+            #[cfg(windows)]
+            Self::Native(n) => n.frame_back_step(),
+            Self::LibMpv(m) => m.frame_back_step(),
+        }
+    }
+
+    pub fn set_speed(&mut self, speed: f64) {
+        match self {
+            #[cfg(windows)]
+            Self::Native(n) => n.set_speed(speed),
+            Self::LibMpv(m) => m.set_speed(speed),
+        }
+    }
+
+    pub fn set_mute(&self, muted: bool) {
+        match self {
+            #[cfg(windows)]
+            Self::Native(n) => n.set_mute(muted),
+            Self::LibMpv(m) => m.set_mute(muted),
+        }
+    }
+
+    pub fn set_volume(&self, vol: f64) {
+        match self {
+            #[cfg(windows)]
+            Self::Native(n) => n.set_volume(vol),
+            Self::LibMpv(m) => m.set_volume(vol),
+        }
+    }
+
+    pub fn set_loop_file(&self, loop_on: bool) {
+        match self {
+            #[cfg(windows)]
+            Self::Native(n) => n.set_loop_file(loop_on),
+            Self::LibMpv(m) => m.set_loop_file(loop_on),
+        }
+    }
+
+    pub fn is_muted(&self) -> bool {
+        match self {
+            #[cfg(windows)]
+            Self::Native(n) => n.is_muted(),
+            Self::LibMpv(m) => m.is_muted(),
+        }
+    }
+
+    pub fn time_pos(&self) -> Option<f64> {
+        match self {
+            #[cfg(windows)]
+            Self::Native(n) => n.time_pos(),
+            Self::LibMpv(m) => m.time_pos(),
+        }
+    }
+
+    pub fn duration(&self) -> Option<f64> {
+        match self {
+            #[cfg(windows)]
+            Self::Native(n) => n.duration(),
+            Self::LibMpv(m) => m.duration(),
+        }
+    }
+}
+
+impl LibMpvBackend {
     pub fn new(
         media_target: &str,
         initial_pos: f64,
@@ -602,7 +772,7 @@ impl MpvPlayer {
     }
 }
 
-impl Drop for MpvPlayer {
+impl Drop for LibMpvBackend {
     fn drop(&mut self) {
         unsafe {
             (self.api.render_set_cb)(self.render_ctx, None, ptr::null_mut());

@@ -531,7 +531,7 @@ impl ClipperWindow {
         self.speed = spd;
         self.speed_menu_open = false;
         self.note_activity(cx);
-        if let Some(mpv) = self.player.borrow().as_ref() {
+        if let Some(mpv) = self.player.borrow_mut().as_mut() {
             mpv.set_speed(spd);
         }
         self.save_audio_speed_prefs();
@@ -575,7 +575,7 @@ impl ClipperWindow {
     fn seek_to(&mut self, secs: f64, cx: &mut Context<Self>) {
         let clamped = secs.clamp(0.0, self.duration_secs.max(1.0));
         self.current_secs = clamped;
-        if let Some(mpv) = self.player.borrow().as_ref() {
+        if let Some(mpv) = self.player.borrow_mut().as_mut() {
             mpv.seek_absolute(clamped);
         }
         cx.notify();
@@ -588,7 +588,7 @@ impl ClipperWindow {
             .store(clamped.to_bits(), Ordering::Relaxed);
         if force || self.last_preview_seek.elapsed() >= std::time::Duration::from_millis(55) {
             self.last_preview_seek = std::time::Instant::now();
-            if let Some(mpv) = self.player.borrow().as_ref() {
+            if let Some(mpv) = self.player.borrow_mut().as_mut() {
                 mpv.seek_preview(clamped);
             }
         }
@@ -611,7 +611,7 @@ impl ClipperWindow {
     }
 
     fn seek_by(&mut self, delta: f64, cx: &mut Context<Self>) {
-        if let Some(mpv) = self.player.borrow().as_ref() {
+        if let Some(mpv) = self.player.borrow_mut().as_mut() {
             mpv.seek_relative(delta);
         }
         self.current_secs = (self.current_secs + delta).clamp(0.0, self.duration_secs.max(1.0));
@@ -648,14 +648,14 @@ impl ClipperWindow {
             "down" => self.set_volume_to(self.volume - 10.0, cx),
             "f" => window.toggle_fullscreen(),
             "," => {
-                if let Some(mpv) = self.player.borrow().as_ref() {
+                if let Some(mpv) = self.player.borrow_mut().as_mut() {
                     mpv.frame_back_step();
                     self.paused = true;
                     cx.notify();
                 }
             }
             "." => {
-                if let Some(mpv) = self.player.borrow().as_ref() {
+                if let Some(mpv) = self.player.borrow_mut().as_mut() {
                     mpv.frame_step();
                     self.paused = true;
                     cx.notify();
@@ -979,7 +979,7 @@ impl Render for ClipperWindow {
                                         svg_btn("mpv-fback", SVG_SKIP_BACK, 16.0, false).on_click(
                                             cx.listener(|this, _, _, cx| {
                                                 this.note_activity(cx);
-                                                if let Some(mpv) = this.player.borrow().as_ref() {
+                                                if let Some(mpv) = this.player.borrow_mut().as_mut() {
                                                     mpv.frame_back_step();
                                                     this.paused = true;
                                                     cx.notify();
@@ -1063,7 +1063,7 @@ impl Render for ClipperWindow {
                                         svg_btn("mpv-ffwd", SVG_SKIP_FWD, 16.0, false).on_click(
                                             cx.listener(|this, _, _, cx| {
                                                 this.note_activity(cx);
-                                                if let Some(mpv) = this.player.borrow().as_ref() {
+                                                if let Some(mpv) = this.player.borrow_mut().as_mut() {
                                                     mpv.frame_step();
                                                     this.paused = true;
                                                     cx.notify();

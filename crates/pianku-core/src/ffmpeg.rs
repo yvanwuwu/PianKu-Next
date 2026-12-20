@@ -211,7 +211,94 @@ fn secs(v: f64) -> OsString {
 // Probing
 // ---------------------------------------------------------------------------------------
 
+/// Zero-dependency pure-Rust MP4 `moov/mvhd` duration parser (<0.2ms, no `ffprobe.exe` needed!).
+pub fn probe_mp4_duration_native(path: &Path) -> Option<f64> {
+    use std::io::{Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    let file_len = f.metadata().ok()?.len();
+    let mut pos: u64 = 0;
+
+    fn read_box_header(
+        f: &mut std::fs::File,
+        pos: u64,
+        end: u64,
+    ) -> Option<([u8; 4], u64, u64)> {
+        if pos + 8 > end {
+            return None;
+        }
+        f.seek(SeekFrom::Start(pos)).ok()?;
+        let mut hdr = [0u8; 8];
+        f.read_exact(&mut hdr).ok()?;
+        let size32 = u32::from_be_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]) as u64;
+        let kind = [hdr[4], hdr[5], hdr[6], hdr[7]];
+        let (box_size, header_len) = if size32 == 1 {
+            if pos + 16 > end {
+                return None;
+            }
+            let mut ext = [0u8; 8];
+            f.read_exact(&mut ext).ok()?;
+            (u64::from_be_bytes(ext), 16u64)
+        } else if size32 == 0 {
+            (end - pos, 8u64)
+        } else {
+            (size32, 8u64)
+        };
+        if box_size < header_len || pos + box_size > end {
+            return None;
+        }
+        Some((kind, pos + header_len, pos + box_size))
+    }
+
+    while let Some((kind, data_start, box_end)) = read_box_header(&mut f, pos, file_len) {
+        if &kind == b"moov" {
+            let mut inner = data_start;
+            while let Some((ikind, idata, iend)) = read_box_header(&mut f, inner, box_end) {
+                if &ikind == b"mvhd" && iend >= idata + 20 {
+                    f.seek(SeekFrom::Start(idata)).ok()?;
+                    let mut v = [0u8; 4];
+                    f.read_exact(&mut v).ok()?;
+                    let version = v[0];
+                    if version == 0 && iend >= idata + 20 {
+                        let mut body = [0u8; 16];
+                        f.read_exact(&mut body).ok()?;
+                        let timescale =
+                            u32::from_be_bytes([body[8], body[9], body[10], body[11]]) as f64;
+                        let duration =
+                            u32::from_be_bytes([body[12], body[13], body[14], body[15]]) as f64;
+                        if timescale > 0.0 && duration > 0.0 {
+                            return Some(duration / timescale);
+                        }
+                    } else if version == 1 && iend >= idata + 32 {
+                        let mut body = [0u8; 28];
+                        f.read_exact(&mut body).ok()?;
+                        let timescale =
+                            u32::from_be_bytes([body[16], body[17], body[18], body[19]]) as f64;
+                        let duration = u64::from_be_bytes([
+                            body[20], body[21], body[22], body[23], body[24], body[25], body[26],
+                            body[27],
+                        ]) as f64;
+                        if timescale > 0.0 && duration > 0.0 {
+                            return Some(duration / timescale);
+                        }
+                    }
+                    return None;
+                }
+                inner = iend;
+            }
+            return None;
+        }
+        pos = box_end;
+    }
+    None
+}
+
 pub fn probe_duration_secs(ffprobe: &Path, path: &Path) -> Option<f64> {
+    if let Some(d) = probe_mp4_duration_native(path)
+        && d.is_finite()
+        && d > 0.0
+    {
+        return Some(d);
+    }
     let out = new_cmd(ffprobe)
         .args([
             "-v",
