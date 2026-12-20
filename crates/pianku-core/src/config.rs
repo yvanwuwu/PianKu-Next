@@ -399,6 +399,18 @@ pub struct ClientSettings {
     /// Automatically synced with currently open PianKu library root (never hardcoded)
     #[serde(default)]
     pub library_export_dir: String,
+    /// Embedded Hysteria2 server (`host:port` or full `hysteria2://...` share URI). Empty = disabled.
+    #[serde(default)]
+    pub hy2_server: String,
+    /// Embedded Hysteria2 auth password (optional if already embedded in `hysteria2://` URI).
+    #[serde(default)]
+    pub hy2_auth: String,
+    /// Optional TLS SNI for embedded Hysteria2 (defaults to server hostname).
+    #[serde(default)]
+    pub hy2_sni: String,
+    /// Skip TLS certificate verification for self-signed Hysteria2 servers.
+    #[serde(default)]
+    pub hy2_insecure: bool,
 }
 
 fn default_hy2_proxy() -> String {
@@ -438,6 +450,10 @@ impl Default for ClientSettings {
             local_push_port: default_push_port(),
             m3u8_group_by_actress: true,
             library_export_dir: String::new(),
+            hy2_server: String::new(),
+            hy2_auth: String::new(),
+            hy2_sni: String::new(),
+            hy2_insecure: false,
         }
     }
 }

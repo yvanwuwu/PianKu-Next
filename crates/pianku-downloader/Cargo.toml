@@ -9,11 +9,17 @@ repository.workspace = true
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true
+bytes = "1"
 dirs.workspace = true
 futures-util.workspace = true
+h3 = "0.0.8"
+h3-quinn = "0.0.10"
+http = "1"
 m3u8-protocol.workspace = true
 pianku-core.workspace = true
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 reqwest.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde.workspace = true
 serde_json.workspace = true
 tar.workspace = true
@@ -22,6 +28,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 urlencoding.workspace = true
 uuid.workspace = true
+webpki-roots = "1"
 
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
 reqwest = { workspace = true, features = ["native-tls"] }

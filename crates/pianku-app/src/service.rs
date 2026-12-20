@@ -51,15 +51,14 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::RwLock;
 
-struct HysteriaGuard(Mutex<Option<std::process::Child>>);
+struct HysteriaGuard(Mutex<Option<pianku_downloader::hy2::EmbeddedHy2Guard>>);
 
 impl HysteriaGuard {
     fn kill(&self) {
         if let Ok(mut guard) = self.0.lock()
-            && let Some(mut child) = guard.take()
+            && let Some(hy2) = guard.take()
         {
-            let _ = child.kill();
-            let _ = child.wait();
+            hy2.stop();
         }
     }
 }
@@ -68,41 +67,6 @@ impl Drop for HysteriaGuard {
     fn drop(&mut self) {
         self.kill();
     }
-}
-
-#[cfg(target_os = "windows")]
-fn spawn_portable_hysteria() -> Option<std::process::Child> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x08000000;
-
-    let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    let bin = exe_dir.join("data").join("bin").join("hysteria.exe");
-    let cfg = exe_dir.join("data").join("bin").join("hysteria.yaml");
-    if !bin.is_file() || !cfg.is_file() {
-        return None;
-    }
-
-    match std::process::Command::new(&bin)
-        .args(["client", "-c"])
-        .arg(&cfg)
-        .current_dir(exe_dir.join("data").join("bin"))
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-    {
-        Ok(child) => {
-            tracing::info!("started portable hysteria2: {}", bin.display());
-            Some(child)
-        }
-        Err(e) => {
-            tracing::warn!("failed to start portable hysteria2: {e}");
-            None
-        }
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn spawn_portable_hysteria() -> Option<std::process::Child> {
-    None
 }
 
 struct BusEventSink {
@@ -190,7 +154,10 @@ impl AppCore {
             start_local_push_server(pipe_push, guard_push).await;
         });
 
-        let hysteria = HysteriaGuard(Mutex::new(spawn_portable_hysteria()));
+        let initial_dl_snapshot = dl_settings.blocking_read().clone();
+        let hysteria = HysteriaGuard(Mutex::new(
+            pianku_downloader::hy2::start_embedded_hy2(&rt, &initial_dl_snapshot),
+        ));
 
         let core = Arc::new(Self {
             config: Mutex::new(cfg),
@@ -1205,6 +1172,14 @@ impl AppCore {
         let to_save = new_settings.clone();
         tokio::task::spawn_blocking(move || to_save.save_for_library(root.as_deref())).await??;
         *self.dl_settings.write().await = new_settings.clone();
+        // Hot-reload embedded Hysteria2 tunnel immediately on settings change
+        self.hysteria.kill();
+        if let Ok(mut guard) = self.hysteria.0.lock() {
+            *guard = pianku_downloader::hy2::start_embedded_hy2(
+                &tokio::runtime::Handle::current(),
+                &new_settings,
+            );
+        }
         Ok(new_settings)
     }
 

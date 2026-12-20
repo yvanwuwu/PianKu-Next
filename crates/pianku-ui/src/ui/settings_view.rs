@@ -13,6 +13,7 @@ use gpui_kit::{
         h_flex,
         input::{Input, InputState},
         scroll::ScrollableElement as _,
+        switch::Switch,
         v_flex,
     },
     div,
@@ -477,11 +478,23 @@ fn render_downloader_tab(
                         .child(format!("服务端地址：{}", cfg.server_url))
                         .child(format!("隧道代理地址：{}", cfg.hy2_proxy_url))
                         .child(format!(
+                            "内置 Hysteria2 节点：{}",
+                            if cfg.hy2_server.trim().is_empty() {
+                                "未在设置中配置（自动复用外部代理或读取 hysteria.yaml）".to_string()
+                            } else {
+                                format!(
+                                    "{}{}",
+                                    cfg.hy2_server.trim(),
+                                    if cfg.hy2_insecure { " (跳过证书校验)" } else { "" }
+                                )
+                            }
+                        ))
+                        .child(format!(
                             "API Token：{}",
                             if cfg.api_token.is_empty() {
                                 "未配置"
                             } else {
-                                "已配置（保存在 .library/downloader.json）"
+                                "已配置（保存在 data/settings.json）"
                             }
                         )),
                 ),
@@ -687,15 +700,37 @@ fn open_dl_settings_dialog(
     let tok_in = cx.new(|cx| InputState::new(window, cx).default_value(current.api_token.clone()));
     let proxy_in =
         cx.new(|cx| InputState::new(window, cx).default_value(current.hy2_proxy_url.clone()));
+    let hy2_srv_in = cx.new(|cx| {
+        InputState::new(window, cx)
+            .placeholder("host:port 或 hysteria2://... 链接（留空则不启用内置）")
+            .default_value(current.hy2_server.clone())
+    });
+    let hy2_auth_in = cx.new(|cx| {
+        InputState::new(window, cx)
+            .placeholder("认证密码（分享链接已含密码可留空）")
+            .default_value(current.hy2_auth.clone())
+    });
+    let hy2_sni_in = cx.new(|cx| {
+        InputState::new(window, cx)
+            .placeholder("可选 TLS SNI（留空默认同服务器域名）")
+            .default_value(current.hy2_sni.clone())
+    });
+    let hy2_insecure_state = std::rc::Rc::new(std::cell::Cell::new(current.hy2_insecure));
 
     window.open_dialog(cx, move |dialog, _, _| {
         let u_c = url_in.clone();
         let t_c = tok_in.clone();
         let p_c = proxy_in.clone();
+        let hs_c = hy2_srv_in.clone();
+        let ha_c = hy2_auth_in.clone();
+        let hsni_c = hy2_sni_in.clone();
+        let hins_c = hy2_insecure_state.clone();
+        let hins_toggle = hy2_insecure_state.clone();
+        let cur_insecure = hy2_insecure_state.get();
         let base_cfg = current.clone();
         let st = store.clone();
         dialog
-            .title("配置远端 m3u8 下载服务")
+            .title("配置远端 m3u8 下载服务与内置 Hysteria2")
             .child(
                 v_flex()
                     .gap_2()
@@ -703,8 +738,28 @@ fn open_dl_settings_dialog(
                     .child(Input::new(&url_in).small())
                     .child(div().text_xs().child("API Token"))
                     .child(Input::new(&tok_in).small())
-                    .child(div().text_xs().child("隧道代理 URL (socks5h://...)"))
-                    .child(Input::new(&proxy_in).small()),
+                    .child(div().text_xs().child("本地隧道代理 URL（默认 http://127.0.0.1:10809）"))
+                    .child(Input::new(&proxy_in).small())
+                    .child(div().text_xs().pt_1().child("内置 Hysteria2 节点（支持 host:port 或 hysteria2:// 分享链接）"))
+                    .child(Input::new(&hy2_srv_in).small())
+                    .child(div().text_xs().child("内置 Hysteria2 认证密码"))
+                    .child(Input::new(&hy2_auth_in).small())
+                    .child(div().text_xs().child("TLS SNI（可选）"))
+                    .child(Input::new(&hy2_sni_in).small())
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .justify_between()
+                            .pt_1()
+                            .child(div().text_xs().child("跳过 TLS 证书校验（自签名证书）"))
+                            .child(
+                                Switch::new("hy2-insecure-sw")
+                                    .checked(cur_insecure)
+                                    .on_click(move |checked, _, _| {
+                                        hins_toggle.set(*checked);
+                                    }),
+                            ),
+                    ),
             )
             .footer(
                 h_flex()
@@ -727,6 +782,10 @@ fn open_dl_settings_dialog(
                                 next.server_url = u_c.read(cx).value().trim().to_string();
                                 next.api_token = t_c.read(cx).value().trim().to_string();
                                 next.hy2_proxy_url = p_c.read(cx).value().trim().to_string();
+                                next.hy2_server = hs_c.read(cx).value().trim().to_string();
+                                next.hy2_auth = ha_c.read(cx).value().trim().to_string();
+                                next.hy2_sni = hsni_c.read(cx).value().trim().to_string();
+                                next.hy2_insecure = hins_c.get();
                                 st.update(cx, |s, cx| s.save_dl_settings(next, cx));
                                 w.close_dialog(cx);
                             }),
