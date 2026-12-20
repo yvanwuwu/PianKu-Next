@@ -3,6 +3,7 @@
 use crate::format::fmt_bytes;
 use crate::runtime::UiRuntime;
 use crate::state::{AppStore, SettingsSubTab};
+use crate::ui::windows;
 use gpui_kit::{
     App, AppContext as _, ClipboardItem, Context, Entity, InteractiveElement, IntoElement,
     ParentElement, Styled, Window,
@@ -19,7 +20,7 @@ use gpui_kit::{
     px, relative,
 };
 use pianku_app::ToastLevel;
-use pianku_core::config::{ClientSettings, ThemePref, config_path};
+use pianku_core::config::{ClientSettings, config_path};
 
 pub fn render_settings_view(
     store: &Entity<AppStore>,
@@ -30,51 +31,69 @@ pub fn render_settings_view(
     let theme = cx.theme();
 
     let tabs = [
-        (SettingsSubTab::Library, "外观与片库"),
-        (SettingsSubTab::Ffmpeg, "FFmpeg 与回收站"),
-        (SettingsSubTab::Downloader, "下载与油猴"),
-        (SettingsSubTab::Cloud, "Google Drive 云盘"),
+        (SettingsSubTab::Library, "片库与整理"),
+        (SettingsSubTab::Cloud, "Google Drive"),
+        (SettingsSubTab::Downloader, "M3U8 隧道下载"),
+        (SettingsSubTab::Ffmpeg, "FFmpeg 剪辑"),
     ];
 
     v_flex()
         .id("settings-view-scroll")
         .flex_1()
+        .w_full()
+        .min_w_0()
         .h_full()
         .overflow_y_scrollbar()
         .p_5()
-        .gap_4()
         .child(
-            div()
-                .text_xl()
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                .text_color(theme.foreground)
-                .child("设置"),
+            v_flex()
+                .w_full()
+                .max_w(px(960.0))
+                .mx_auto()
+                .gap_4()
+                .child(
+                    v_flex()
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .text_lg()
+                                .font_weight(gpui_kit::FontWeight::BOLD)
+                                .text_color(theme.foreground)
+                                .child("PianKu 系统设置"),
+                        )
+                        .child(div().text_xs().text_color(theme.muted_foreground).child(
+                            "配置按模块分页管理，均支持随 .library/ 便携移动，换电脑插盘即用。",
+                        )),
+                )
+                .child(
+                    h_flex()
+                        .gap_1p5()
+                        .pb_2()
+                        .border_b_1()
+                        .border_color(theme.border)
+                        .flex_wrap()
+                        .children(tabs.into_iter().map(|(t, lbl)| {
+                            let active = sub == t;
+                            let st = store.clone();
+                            Button::new(("set-tab", t as usize))
+                                .small()
+                                .when(active, |b| b.primary())
+                                .when(!active, |b| b.ghost())
+                                .label(lbl)
+                                .on_click(move |_, _, cx: &mut App| {
+                                    st.update(cx, |s, cx| s.set_settings_tab(t, cx));
+                                })
+                        })),
+                )
+                .child(match sub {
+                    SettingsSubTab::Library => render_library_tab(store, cx).into_any_element(),
+                    SettingsSubTab::Ffmpeg => render_ffmpeg_tab(store, cx).into_any_element(),
+                    SettingsSubTab::Downloader => {
+                        render_downloader_tab(store, cx).into_any_element()
+                    }
+                    SettingsSubTab::Cloud => render_cloud_tab(store, cx).into_any_element(),
+                }),
         )
-        .child(
-            h_flex()
-                .gap_1p5()
-                .pb_2()
-                .border_b_1()
-                .border_color(theme.border)
-                .children(tabs.into_iter().map(|(t, lbl)| {
-                    let active = sub == t;
-                    let st = store.clone();
-                    Button::new(("set-tab", t as usize))
-                        .small()
-                        .when(active, |b| b.primary())
-                        .when(!active, |b| b.ghost())
-                        .label(lbl)
-                        .on_click(move |_, _, cx: &mut App| {
-                            st.update(cx, |s, cx| s.set_settings_tab(t, cx));
-                        })
-                })),
-        )
-        .child(match sub {
-            SettingsSubTab::Library => render_library_tab(store, cx).into_any_element(),
-            SettingsSubTab::Ffmpeg => render_ffmpeg_tab(store, cx).into_any_element(),
-            SettingsSubTab::Downloader => render_downloader_tab(store, cx).into_any_element(),
-            SettingsSubTab::Cloud => render_cloud_tab(store, cx).into_any_element(),
-        })
 }
 
 fn card(cx: &Context<crate::ui::shell::AppShell>) -> gpui_kit::Div {
@@ -94,7 +113,6 @@ fn render_library_tab(
 ) -> impl IntoElement {
     let state = store.read(cx);
     let theme = cx.theme();
-    let current_pref = state.theme_pref;
     let snap = state.snapshot.as_ref();
     let root_text = snap
         .and_then(|s| s.library_root.clone())
@@ -110,55 +128,34 @@ fn render_library_tab(
 
     let st_pick = store.clone();
     let st_scan = store.clone();
+    let st_trash = store.clone();
+    let trash_count = state.trash_stats.as_ref().map(|t| t.file_count).unwrap_or(0);
+    let trash_bytes = state.trash_stats.as_ref().map(|t| t.total_bytes).unwrap_or(0);
 
     v_flex()
         .gap_4()
         .child(
             card(cx)
                 .child(
-                    div()
-                        .text_sm()
-                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                        .child("外观主题"),
-                )
-                .child(
-                    h_flex().gap_2().children(
-                        [ThemePref::Light, ThemePref::Dark, ThemePref::System]
-                            .into_iter()
-                            .map(|pref| {
-                                let active = pref == current_pref;
-                                let st = store.clone();
-                                Button::new(("set-theme", pref as usize))
-                                    .small()
-                                    .when(active, |b| b.primary())
-                                    .label(pref.label())
-                                    .on_click(move |_, window, cx: &mut App| {
-                                        st.update(cx, |s, cx| s.set_theme(pref, window, cx));
-                                    })
-                            }),
-                    ),
-                ),
-        )
-        .child(
-            card(cx)
-                .child(
                     h_flex()
                         .justify_between()
                         .items_center()
+                        .gap_2()
+                        .flex_wrap()
                         .child(
                             div()
                                 .text_sm()
                                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                .child("移动硬盘片库路径与空间"),
+                                .child("当前片库与硬盘整理"),
                         )
                         .child(
                             h_flex()
                                 .gap_2()
                                 .child(
                                     Button::new("set-pick-root")
-                                        .primary()
+                                        .ghost()
                                         .xsmall()
-                                        .label("选择片库目录")
+                                        .label("切换片库目录")
                                         .on_click(move |_, _, cx: &mut App| {
                                             st_pick.update(cx, |s, cx| s.pick_library_root(cx));
                                         }),
@@ -170,6 +167,15 @@ fn render_library_tab(
                                         .label("重新扫描")
                                         .on_click(move |_, _, cx: &mut App| {
                                             st_scan.update(cx, |s, cx| s.refresh_snapshot(cx));
+                                        }),
+                                )
+                                .child(
+                                    Button::new("set-organize")
+                                        .primary()
+                                        .xsmall()
+                                        .label("按演员整理硬盘目录")
+                                        .on_click(|_, _, cx: &mut App| {
+                                            windows::open_organize_window(cx);
                                         }),
                                 ),
                         ),
@@ -211,6 +217,44 @@ fn render_library_tab(
                             ),
                     )
                 }),
+        )
+        .child(
+            card(cx).child(
+                h_flex()
+                    .justify_between()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        v_flex()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                    .child("原片回收站 (.library/trash/)"),
+                            )
+                            .child(div().text_xs().text_color(theme.muted_foreground).child(
+                                format!(
+                                    "当前保留 {trash_count} 个替换下来的原片，共 {}",
+                                    if trash_bytes > 0 {
+                                        fmt_bytes(trash_bytes)
+                                    } else {
+                                        "--".to_string()
+                                    }
+                                ),
+                            )),
+                    )
+                    .child(
+                        Button::new("set-lib-empty-trash")
+                            .danger()
+                            .xsmall()
+                            .disabled(trash_count == 0)
+                            .label("清空回收站")
+                            .on_click(move |_, _, cx: &mut App| {
+                                st_trash.update(cx, |s, cx| s.empty_trash(cx));
+                            }),
+                    ),
+            ),
         )
         .child(
             card(cx)

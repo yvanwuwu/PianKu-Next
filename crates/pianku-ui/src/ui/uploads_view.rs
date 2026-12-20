@@ -32,15 +32,16 @@ pub fn render_uploads_view(
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
 
-    // Candidate local-only videos available to queue for upload
-    let local_only_candidates: Vec<_> = state
+    // Candidate finalized local-only videos available to queue for upload (matching Old PianKu)
+    let finalized_candidates: Vec<_> = state
         .snapshot
         .as_ref()
         .map(|s| {
             s.videos
                 .iter()
-                .filter(|v| v.file_status == "available" && v.storage_mode == "local")
-                .take(15)
+                .filter(|v| {
+                    v.user.finalized && v.file_status == "available" && v.storage_mode == "local"
+                })
                 .cloned()
                 .collect()
         })
@@ -48,35 +49,60 @@ pub fn render_uploads_view(
 
     let st_settings = store.clone();
     let st_refresh = store.clone();
+    let active_upload_count = progress_items.len() + sessions.len();
 
-    v_flex()
-        .id("uploads-view-scroll")
-        .flex_1()
-        .h_full()
-        .overflow_y_scrollbar()
-        .p_5()
+    let content = v_flex()
+        .w_full()
+        .max_w(px(1080.0))
+        .mx_auto()
         .gap_4()
         .child(
             h_flex()
+                .w_full()
                 .items_center()
                 .justify_between()
+                .gap_3()
+                .flex_wrap()
                 .child(
                     v_flex()
                         .gap_0p5()
                         .child(
                             div()
-                                .text_xl()
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .text_lg()
+                                .font_weight(gpui_kit::FontWeight::BOLD)
                                 .text_color(theme.foreground)
-                                .child("Google Drive 分片上传队列"),
+                                .child("Google Drive 上传队列"),
                         )
                         .child(div().text_xs().text_color(theme.muted_foreground).child(
-                            "64 MiB 流式分片断点续传，支持随时暂停、恢复与上传后删本地释放空间",
+                            "支持 64 MiB 流式分片断点续传（暂停或重启不丢进度）；上传并校验完成后保留本地，供你先试播网盘再手动删除本地释放空间。",
                         )),
                 )
                 .child(
                     h_flex()
+                        .items_center()
                         .gap_2()
+                        .child(
+                            div()
+                                .px_2p5()
+                                .py_1()
+                                .rounded(px(999.0))
+                                .bg(if authorized {
+                                    theme.success.opacity(0.14)
+                                } else {
+                                    theme.warning.opacity(0.14)
+                                })
+                                .text_color(if authorized {
+                                    theme.success
+                                } else {
+                                    theme.warning
+                                })
+                                .text_xs()
+                                .child(if authorized {
+                                    "已授权 Google Drive"
+                                } else {
+                                    "未授权 Google Drive"
+                                }),
+                        )
                         .child(
                             Button::new("ul-refresh")
                                 .ghost()
@@ -86,21 +112,48 @@ pub fn render_uploads_view(
                                     st_refresh.update(cx, |s, cx| s.refresh_upload_sessions(cx));
                                 }),
                         )
-                        .when(!authorized, |el| {
-                            el.child(
-                                Button::new("ul-goto-auth")
-                                    .primary()
-                                    .small()
-                                    .label("前往配置 Google Drive 授权")
-                                    .on_click(move |_, _, cx: &mut App| {
-                                        st_settings.update(cx, |s, cx| {
-                                            s.set_settings_tab(SettingsSubTab::Cloud, cx);
-                                            s.set_tab(MainTab::Settings, cx);
-                                        });
-                                    }),
-                            )
-                        }),
+                        .child(
+                            Button::new("ul-goto-auth")
+                                .ghost()
+                                .small()
+                                .label("网盘设置")
+                                .on_click(move |_, _, cx: &mut App| {
+                                    st_settings.update(cx, |s, cx| {
+                                        s.set_settings_tab(SettingsSubTab::Cloud, cx);
+                                        s.set_tab(MainTab::Settings, cx);
+                                    });
+                                }),
+                        ),
                 ),
+        )
+        // Current upload tasks section (always shown, matching Screenshot 10)
+        .child(
+            v_flex()
+                .w_full()
+                .gap_2()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .text_color(theme.foreground)
+                        .child(format!("当前上传任务 ({active_upload_count})")),
+                )
+                .when(progress_items.is_empty() && sessions.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .w_full()
+                            .py_8()
+                            .px_4()
+                            .rounded(px(10.0))
+                            .bg(theme.popover)
+                            .border_1()
+                            .border_color(theme.border)
+                            .text_center()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child("当前没有进行中或暂停的上传任务。将影片标为「决定版」后即可在下方或详情页一键上传。"),
+                    )
+                }),
         )
         // Active Upload Progress Cards
         .when(!progress_items.is_empty(), |el| {
@@ -299,30 +352,32 @@ pub fn render_uploads_view(
                     ),
             )
         })
-        // Quick Queue Local Videos
+        // Finalized Local Videos Ready to Upload (matching Screenshot 10)
         .child(
             v_flex()
+                .w_full()
                 .gap_2()
                 .child(
                     div()
                         .text_sm()
                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                        .child("待备份的本地影片（快捷入队）"),
+                        .child(format!("待上传的决定版 ({})", finalized_candidates.len())),
                 )
-                .when(local_only_candidates.is_empty(), |el| {
+                .when(finalized_candidates.is_empty(), |el| {
                     el.child(
                         div()
+                            .w_full()
                             .p_4()
-                            .rounded(px(8.0))
+                            .rounded(px(10.0))
                             .bg(theme.popover)
                             .border_1()
                             .border_color(theme.border)
                             .text_xs()
                             .text_color(theme.muted_foreground)
-                            .child("当前没有待上传的纯本地影片（或尚未挂载片库）。"),
+                            .child("没有待上传的本地决定版影片。在影片详情页点击「标为决定版」后会自动出现在这里。"),
                     )
                 })
-                .children(local_only_candidates.into_iter().enumerate().map(|(i, v)| {
+                .children(finalized_candidates.into_iter().enumerate().map(|(i, v)| {
                     let c1 = v.code.clone();
                     let a1 = v.actress.clone();
                     let d1 = v.duration_secs;
@@ -409,5 +464,15 @@ pub fn render_uploads_view(
                                 ),
                         )
                 })),
-        )
+        );
+
+    v_flex()
+        .id("uploads-view-scroll")
+        .flex_1()
+        .w_full()
+        .min_w_0()
+        .h_full()
+        .overflow_y_scrollbar()
+        .p_5()
+        .child(content)
 }

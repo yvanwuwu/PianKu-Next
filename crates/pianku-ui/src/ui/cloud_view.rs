@@ -41,69 +41,197 @@ pub fn render_cloud_view(
 
     let st_sync = store.clone();
     let st_cfg = store.clone();
+    let total_cloud_bytes: u64 = if !remote_files.is_empty() {
+        remote_files.iter().map(|f| f.size_bytes).sum()
+    } else {
+        cloud_videos.iter().map(|v| v.size_bytes).sum()
+    };
+    let root_folder = state
+        .gdrive_status
+        .as_ref()
+        .map(|g| g.root_folder.clone())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "PianKu".into());
+    let file_count_display = if !remote_files.is_empty() {
+        remote_files.len()
+    } else {
+        cloud_videos.len()
+    };
 
     v_flex()
         .id("cloud-view-scroll")
         .flex_1()
+        .w_full()
+        .min_w_0()
         .h_full()
         .overflow_y_scrollbar()
         .p_5()
-        .gap_4()
         .child(
-            h_flex()
-                .items_center()
-                .justify_between()
-                .child(
-                    v_flex()
-                        .gap_0p5()
-                        .child(
-                            div()
-                                .text_xl()
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                .text_color(theme.foreground)
-                                .child("Google Drive 云盘影片"),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(format!(
-                                    "已归档云端影片 {} 部 · 本地删除后仍可通过本机 Range 代理在线流式播放",
-                                    cloud_videos.len()
-                                )),
-                        ),
-                )
+            v_flex()
+                .w_full()
+                .max_w(px(1080.0))
+                .mx_auto()
+                .gap_4()
                 .child(
                     h_flex()
-                        .gap_2()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .flex_wrap()
                         .child(
-                            Button::new("cloud-sync-remote")
-                                .primary()
-                                .small()
-                                .disabled(!authorized || loading)
-                                .label(if loading {
-                                    "拉取云端列表中…"
-                                } else {
-                                    "刷新并对账云端文件"
-                                })
-                                .on_click(move |_, _, cx: &mut App| {
-                                    st_sync.update(cx, |s, cx| s.refresh_remote_files(cx));
-                                }),
+                            v_flex()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .text_lg()
+                                        .font_weight(gpui_kit::FontWeight::BOLD)
+                                        .text_color(theme.foreground)
+                                        .child("Google Drive 网盘管理"),
+                                )
+                                .child(div().text_xs().text_color(theme.muted_foreground).child(
+                                    "独立浏览与管理 Google Drive 云端文件，支持直接流式播放与清理云端文件。",
+                                )),
                         )
                         .child(
-                            Button::new("cloud-settings")
-                                .ghost()
-                                .small()
-                                .label("云盘设置")
-                                .on_click(move |_, _, cx: &mut App| {
-                                    st_cfg.update(cx, |s, cx| {
-                                        s.set_settings_tab(SettingsSubTab::Cloud, cx);
-                                        s.set_tab(MainTab::Settings, cx);
-                                    });
-                                }),
+                            h_flex()
+                                .gap_2()
+                                .when(authorized, |el| {
+                                    el.child(
+                                        Button::new("cloud-sync-remote")
+                                            .primary()
+                                            .small()
+                                            .disabled(loading)
+                                            .label(if loading {
+                                                "拉取云端列表中…"
+                                            } else {
+                                                "刷新并对账云端文件"
+                                            })
+                                            .on_click(move |_, _, cx: &mut App| {
+                                                st_sync
+                                                    .update(cx, |s, cx| s.refresh_remote_files(cx));
+                                            }),
+                                    )
+                                })
+                                .child(
+                                    Button::new("cloud-settings")
+                                        .ghost()
+                                        .small()
+                                        .label("账号与根目录设置")
+                                        .on_click(move |_, _, cx: &mut App| {
+                                            st_cfg.update(cx, |s, cx| {
+                                                s.set_settings_tab(SettingsSubTab::Cloud, cx);
+                                                s.set_tab(MainTab::Settings, cx);
+                                            });
+                                        }),
+                                ),
                         ),
-                ),
-        )
+                )
+                // 3-column Summary Stat Cards (matching Screenshot 12)
+                .child(
+                    h_flex()
+                        .w_full()
+                        .gap_3()
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .p_4()
+                                .gap_1()
+                                .rounded(px(10.0))
+                                .bg(theme.popover)
+                                .border_1()
+                                .border_color(theme.border)
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child("云端文件"),
+                                )
+                                .child(
+                                    div()
+                                        .text_lg()
+                                        .font_weight(gpui_kit::FontWeight::BOLD)
+                                        .text_color(theme.foreground)
+                                        .child(format!("{file_count_display} 部")),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child(format!("片库已归档 {} 部", cloud_videos.len())),
+                                ),
+                        )
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .p_4()
+                                .gap_1()
+                                .rounded(px(10.0))
+                                .bg(theme.popover)
+                                .border_1()
+                                .border_color(theme.border)
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child("云端总占用"),
+                                )
+                                .child(
+                                    div()
+                                        .text_lg()
+                                        .font_weight(gpui_kit::FontWeight::BOLD)
+                                        .text_color(theme.foreground)
+                                        .child(if total_cloud_bytes > 0 {
+                                            fmt_bytes(total_cloud_bytes)
+                                        } else {
+                                            "--".to_string()
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child(format!("目录: {root_folder}/")),
+                                ),
+                        )
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .p_4()
+                                .gap_1()
+                                .rounded(px(10.0))
+                                .bg(theme.popover)
+                                .border_1()
+                                .border_color(theme.border)
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child("Google Drive 账号"),
+                                )
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(gpui_kit::FontWeight::BOLD)
+                                        .text_color(if authorized {
+                                            theme.success
+                                        } else {
+                                            theme.danger
+                                        })
+                                        .child(if authorized { "已授权" } else { "未授权" }),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child(if authorized {
+                                            "支持在线流式播放与远程管理"
+                                        } else {
+                                            "请先在设置中完成授权"
+                                        }),
+                                ),
+                        ),
+                )
         // Cloud-backed library videos
         .child(
             v_flex()
@@ -285,5 +413,6 @@ pub fn render_cloud_view(
                             )
                     })),
             )
-        })
+        }),
+        )
 }

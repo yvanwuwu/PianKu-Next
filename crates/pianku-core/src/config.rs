@@ -35,6 +35,14 @@ impl ThemePref {
     }
 }
 
+fn default_player_volume() -> f64 {
+    100.0
+}
+
+fn default_player_speed() -> f64 {
+    1.0
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PianKuConfig {
     #[serde(default)]
@@ -53,6 +61,15 @@ pub struct PianKuConfig {
     /// Left navigation rail collapsed state.
     #[serde(default)]
     pub sidebar_collapsed: bool,
+    /// Remembered built-in player volume (0..=100).
+    #[serde(default = "default_player_volume")]
+    pub player_volume: f64,
+    /// Remembered built-in player mute state.
+    #[serde(default)]
+    pub player_muted: bool,
+    /// Remembered built-in player playback speed.
+    #[serde(default = "default_player_speed")]
+    pub player_speed: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

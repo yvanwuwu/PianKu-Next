@@ -44,7 +44,7 @@ pub fn render_title_bar(
     let st_ul = store.clone();
     let st_dl = store.clone();
 
-    TitleBar::new().h(px(42.0)).child(
+    TitleBar::new().h(px(46.0)).child(
         h_flex()
             .w_full()
             .h_full()
@@ -75,32 +75,39 @@ pub fn render_title_bar(
                             .child("PianKu"),
                     ),
             )
-            // Global Search Input aligned with content column
+            // Global Search Input aligned with content column (generous width & height)
             .child(
-                div().w(px(390.0)).flex_shrink_0().child(
-                    Input::new(search_input)
-                        .xsmall()
-                        .cleanable(true)
-                        .prefix(
-                            Icon::new(IconName::Search)
-                                .xsmall()
-                                .text_color(theme.muted_foreground),
-                        )
-                        .when(search_empty, |inp| {
-                            inp.suffix(
-                                div()
-                                    .px(px(5.0))
-                                    .py(px(1.0))
-                                    .rounded(px(4.0))
-                                    .bg(theme.popover)
-                                    .border_1()
-                                    .border_color(theme.border)
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child("Ctrl K"),
+                div()
+                    .flex_1()
+                    .min_w(px(260.0))
+                    .max_w(px(520.0))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                        cx.stop_propagation();
+                    })
+                    .child(
+                        Input::new(search_input)
+                            .small()
+                            .cleanable(true)
+                            .prefix(
+                                Icon::new(IconName::Search)
+                                    .small()
+                                    .text_color(theme.muted_foreground),
                             )
-                        }),
-                ),
+                            .when(search_empty, |inp| {
+                                inp.suffix(
+                                    div()
+                                        .px(px(6.0))
+                                        .py(px(1.5))
+                                        .rounded(px(4.0))
+                                        .bg(theme.popover)
+                                        .border_1()
+                                        .border_color(theme.border)
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child("Ctrl K"),
+                                )
+                            }),
+                    ),
             )
             // Flexible drag spacer
             .child(div().flex_1())

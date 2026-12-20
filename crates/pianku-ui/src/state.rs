@@ -95,6 +95,17 @@ pub struct AppStore {
     pub privacy_mode: bool,
     pub vertical_poster: bool,
     pub dl_popover_open: bool,
+    pub year_dropdown_open: bool,
+
+    // 16:9 Live Hover Preview state
+    pub hover_preview_code: Option<String>,
+    pub hover_preview_frame: Option<Arc<gpui_kit::Image>>,
+    pub hover_preview_seg: usize,
+    pub hover_preview_anchor: Option<(f32, f32)>,
+    pub hover_preview_shown_at: Option<std::time::Instant>,
+    hover_on_card: bool,
+    hover_on_popover: bool,
+    hover_preview_gen: u64,
 
     // Library & Video Wall
     pub snapshot: Option<Arc<LibrarySnapshot>>,
@@ -161,6 +172,15 @@ impl AppStore {
                 privacy_mode: false,
                 vertical_poster: false,
                 dl_popover_open: false,
+                year_dropdown_open: false,
+                hover_preview_code: None,
+                hover_preview_frame: None,
+                hover_preview_seg: 0,
+                hover_preview_anchor: None,
+                hover_preview_shown_at: None,
+                hover_on_card: false,
+                hover_on_popover: false,
+                hover_preview_gen: 0,
                 snapshot: initial_snap,
                 loading_snapshot: true,
                 video_query: VideoQuery::default(),
@@ -367,8 +387,190 @@ impl AppStore {
 
     pub fn set_year_filter(&mut self, year: String, cx: &mut Context<Self>) {
         self.video_query.year = year;
+        self.year_dropdown_open = false;
         self.recompute_derived();
         cx.notify();
+    }
+
+    pub fn toggle_year_dropdown(&mut self, cx: &mut Context<Self>) {
+        self.year_dropdown_open = !self.year_dropdown_open;
+        cx.notify();
+    }
+
+    pub fn close_year_dropdown(&mut self, cx: &mut Context<Self>) {
+        if self.year_dropdown_open {
+            self.year_dropdown_open = false;
+            cx.notify();
+        }
+    }
+
+    pub fn start_hover_preview(
+        &mut self,
+        code: String,
+        anchor: (f32, f32),
+        cx: &mut Context<Self>,
+    ) {
+        if self.privacy_mode {
+            return;
+        }
+        self.hover_on_card = true;
+        if self
+            .hover_preview_code
+            .as_deref()
+            .is_some_and(|c| c.eq_ignore_ascii_case(&code))
+        {
+            return;
+        }
+        let Some(video) = self.video_by_code(&code).cloned() else {
+            return;
+        };
+        let Some(file_path) = video.file_path.as_deref().map(std::path::PathBuf::from) else {
+            return;
+        };
+        if video.file_status != "available" || !file_path.is_file() {
+            return;
+        }
+
+        self.hover_preview_gen = self.hover_preview_gen.wrapping_add(1);
+        let generation = self.hover_preview_gen;
+        let duration = video.duration_secs;
+        let lib_root = self
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.library_root.as_deref())
+            .map(std::path::PathBuf::from);
+        let code_upper = code.to_ascii_uppercase();
+        let rt = UiRuntime::global(cx).handle().clone();
+
+        cx.spawn(async move |this, cx| {
+            // 320ms hover intent delay
+            let (tx_delay, rx_delay) = tokio::sync::oneshot::channel::<()>();
+            rt.spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(320)).await;
+                let _ = tx_delay.send(());
+            });
+            let _ = rx_delay.await;
+
+            let still_active = this
+                .read_with(cx, |s, _| {
+                    s.hover_preview_gen == generation
+                        && !s.privacy_mode
+                        && (s.hover_on_card || s.hover_on_popover)
+                })
+                .unwrap_or(false);
+            if !still_active {
+                return;
+            }
+
+            let ffmpeg = crate::preview::resolve_ffmpeg_path(lib_root.as_deref());
+            let frame_interval =
+                std::time::Duration::from_millis(1000 / crate::preview::PREVIEW_FPS as u64);
+
+            loop {
+                let order = crate::preview::shuffled_buckets();
+                for (step_idx, bucket) in order.into_iter().enumerate() {
+                    let alive = this
+                        .read_with(cx, |s, _| {
+                            s.hover_preview_gen == generation
+                                && !s.privacy_mode
+                                && (s.hover_on_card || s.hover_on_popover)
+                        })
+                        .unwrap_or(false);
+                    if !alive {
+                        return;
+                    }
+
+                    let ts = crate::preview::bucket_start_secs(duration, bucket);
+                    let (frame_tx, mut frame_rx) = tokio::sync::mpsc::channel(4);
+                    let ff = ffmpeg.clone();
+                    let fp = file_path.clone();
+                    let producer = rt.spawn(async move {
+                        crate::preview::stream_clip_frames(&ff, &fp, ts, frame_tx).await;
+                    });
+
+                    let mut last_tick = std::time::Instant::now() - frame_interval;
+                    while let Some(frame) = frame_rx.recv().await {
+                        // Pace frames at target FPS (~15fps) for smooth video motion
+                        let elapsed = last_tick.elapsed();
+                        if elapsed < frame_interval {
+                            let wait = frame_interval - elapsed;
+                            let (tx_p, rx_p) = tokio::sync::oneshot::channel::<()>();
+                            rt.spawn(async move {
+                                tokio::time::sleep(wait).await;
+                                let _ = tx_p.send(());
+                            });
+                            let _ = rx_p.await;
+                        }
+                        last_tick = std::time::Instant::now();
+
+                        let ok = this
+                            .update(cx, |s, cx| {
+                                if s.hover_preview_gen != generation
+                                    || s.privacy_mode
+                                    || (!s.hover_on_card && !s.hover_on_popover)
+                                {
+                                    return false;
+                                }
+                                if s.hover_preview_shown_at.is_none() {
+                                    s.hover_preview_shown_at = Some(std::time::Instant::now());
+                                }
+                                s.hover_preview_code = Some(code_upper.clone());
+                                s.hover_preview_anchor = Some(anchor);
+                                s.hover_preview_frame = Some(frame);
+                                s.hover_preview_seg = step_idx + 1;
+                                cx.notify();
+                                true
+                            })
+                            .unwrap_or(false);
+                        if !ok {
+                            drop(frame_rx);
+                            producer.abort();
+                            return;
+                        }
+                    }
+                    producer.abort();
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub fn set_hover_popover(&mut self, hovered: bool, cx: &mut Context<Self>) {
+        self.hover_on_popover = hovered;
+        if !hovered {
+            self.schedule_hover_close_check(cx);
+        }
+    }
+
+    pub fn stop_hover_card(&mut self, _code: &str, cx: &mut Context<Self>) {
+        self.hover_on_card = false;
+        self.schedule_hover_close_check(cx);
+    }
+
+    fn schedule_hover_close_check(&mut self, cx: &mut Context<Self>) {
+        let rt = UiRuntime::global(cx).handle().clone();
+        cx.spawn(async move |this, cx| {
+            let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+            rt.spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+                let _ = tx.send(());
+            });
+            let _ = rx.await;
+            let _ = this.update(cx, |s, cx| {
+                if !s.hover_on_card && !s.hover_on_popover {
+                    s.hover_preview_gen = s.hover_preview_gen.wrapping_add(1);
+                    if s.hover_preview_code.is_some() || s.hover_preview_frame.is_some() {
+                        s.hover_preview_code = None;
+                        s.hover_preview_frame = None;
+                        s.hover_preview_anchor = None;
+                        s.hover_preview_shown_at = None;
+                        s.hover_preview_seg = 0;
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
     }
 
     #[allow(dead_code)]

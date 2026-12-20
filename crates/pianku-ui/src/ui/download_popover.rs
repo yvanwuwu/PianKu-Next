@@ -28,14 +28,27 @@ fn is_active(t: &M3u8TaskItem) -> bool {
 fn task_pct(t: &M3u8TaskItem) -> f32 {
     match t.stage {
         PipelineStage::Done => 100.0,
-        PipelineStage::Pulling if t.pull_total > 0 => {
-            ((t.pull_bytes as f64 / t.pull_total as f64) * 100.0).clamp(0.0, 100.0) as f32
-        }
         PipelineStage::Muxing | PipelineStage::Verifying => t.mux_progress.clamp(0.0, 100.0) as f32,
+        PipelineStage::Pulling | PipelineStage::WaitingPull => {
+            if t.pull_total > 0 {
+                ((t.pull_bytes as f64 / t.pull_total as f64) * 100.0).clamp(0.0, 100.0) as f32
+            } else {
+                0.0
+            }
+        }
+        PipelineStage::Paused | PipelineStage::Failed | PipelineStage::Cancelled => {
+            if t.pull_total > 0 {
+                ((t.pull_bytes as f64 / t.pull_total as f64) * 100.0).clamp(0.0, 100.0) as f32
+            } else if t.remote_tot > 0 {
+                ((t.remote_cnt as f64 / t.remote_tot as f64) * 100.0).clamp(0.0, 100.0) as f32
+            } else {
+                0.0
+            }
+        }
         PipelineStage::RemoteDownloading if t.remote_tot > 0 => {
             ((t.remote_cnt as f64 / t.remote_tot as f64) * 100.0).clamp(0.0, 100.0) as f32
         }
-        PipelineStage::RemotePacking | PipelineStage::WaitingPull => 90.0,
+        PipelineStage::RemotePacking => 90.0,
         _ => 0.0,
     }
 }
@@ -58,6 +71,11 @@ fn stage_detail(t: &M3u8TaskItem) -> String {
         }
         PipelineStage::RemoteDownloading => "远端下载中".into(),
         PipelineStage::RemotePacking => "远端打包中".into(),
+        PipelineStage::WaitingPull if t.pull_total > 0 && t.pull_bytes > 0 => format!(
+            "等待拉取 · {} / {}",
+            fmt_bytes(t.pull_bytes),
+            fmt_bytes(t.pull_total)
+        ),
         PipelineStage::WaitingPull if t.pull_total > 0 => {
             format!("等待拉取 · {}", fmt_bytes(t.pull_total))
         }
@@ -68,8 +86,12 @@ fn stage_detail(t: &M3u8TaskItem) -> String {
             fmt_bytes(t.pull_total)
         ),
         PipelineStage::Pulling => "隧道拉取中".into(),
+        PipelineStage::Muxing if t.mux_phase == "排队等待封装" => "等待封装".into(),
         PipelineStage::Muxing if !t.mux_phase.is_empty() => format!("本地混流 · {}", t.mux_phase),
         PipelineStage::Muxing => "本地混流".into(),
+        PipelineStage::Verifying if !t.mux_phase.is_empty() => {
+            format!("校验入库 · {}", t.mux_phase)
+        }
         PipelineStage::Verifying => "校验入库".into(),
         PipelineStage::Paused => "已暂停".into(),
         PipelineStage::Done => "已入库".into(),

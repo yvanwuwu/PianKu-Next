@@ -54,10 +54,17 @@ pub fn render_downloads_view(
     v_flex()
         .id("downloads-view-scroll")
         .flex_1()
+        .w_full()
+        .min_w_0()
         .h_full()
         .overflow_y_scrollbar()
         .p_5()
-        .gap_4()
+        .child(
+            v_flex()
+                .w_full()
+                .max_w(px(1100.0))
+                .mx_auto()
+                .gap_4()
         // Header & Actions
         .child(
             h_flex()
@@ -305,6 +312,7 @@ pub fn render_downloads_view(
                                 .map(|line| div().truncate().child(line.clone())),
                         ),
                 ),
+        ),
         )
 }
 
@@ -324,18 +332,49 @@ fn stage_label(stage: &PipelineStage) -> &'static str {
     }
 }
 
+fn stage_display(task: &M3u8TaskItem) -> String {
+    match task.stage {
+        PipelineStage::Muxing if task.mux_phase == "排队等待封装" => "等待封装 (排队中)".into(),
+        PipelineStage::Muxing | PipelineStage::Verifying if !task.mux_phase.is_empty() => {
+            format!("{} ({})", stage_label(&task.stage), task.mux_phase)
+        }
+        PipelineStage::WaitingPull if task.pull_total > 0 => {
+            if task.pull_bytes > 0 {
+                format!(
+                    "{} (已拉 {} / {})",
+                    stage_label(&task.stage),
+                    fmt_bytes(task.pull_bytes),
+                    fmt_bytes(task.pull_total)
+                )
+            } else {
+                format!("{} ({}，排队中)", stage_label(&task.stage), fmt_bytes(task.pull_total))
+            }
+        }
+        _ => stage_label(&task.stage).into(),
+    }
+}
+
 fn task_progress(task: &M3u8TaskItem) -> f32 {
     match task.stage {
         PipelineStage::Done => 1.0,
-        PipelineStage::Pulling => {
+        PipelineStage::Muxing | PipelineStage::Verifying => {
+            (task.mux_progress.clamp(0.0, 100.0) / 100.0) as f32
+        }
+        PipelineStage::Pulling | PipelineStage::WaitingPull => {
             if task.pull_total > 0 {
                 (task.pull_bytes as f64 / task.pull_total as f64).clamp(0.0, 1.0) as f32
             } else {
-                0.5
+                0.0
             }
         }
-        PipelineStage::Muxing | PipelineStage::Verifying => {
-            (task.mux_progress.clamp(0.0, 100.0) / 100.0) as f32
+        PipelineStage::Paused | PipelineStage::Failed | PipelineStage::Cancelled => {
+            if task.pull_total > 0 {
+                (task.pull_bytes as f64 / task.pull_total as f64).clamp(0.0, 1.0) as f32
+            } else if task.remote_tot > 0 {
+                (task.remote_cnt as f64 / task.remote_tot as f64).clamp(0.0, 1.0) as f32
+            } else {
+                0.0
+            }
         }
         PipelineStage::RemoteDownloading => {
             if task.remote_tot > 0 {
@@ -344,8 +383,8 @@ fn task_progress(task: &M3u8TaskItem) -> f32 {
                 0.15
             }
         }
-        PipelineStage::RemotePacking | PipelineStage::WaitingPull => 0.9,
-        _ => 0.0,
+        PipelineStage::RemotePacking => 0.9,
+        PipelineStage::Queued => 0.0,
     }
 }
 
@@ -431,7 +470,7 @@ pub fn render_m3u8_task_card(
                                 .child(format!(
                                     "{} · {} · {} · {}",
                                     task.actress,
-                                    stage_label(&task.stage),
+                                    stage_display(&task),
                                     bytes_info,
                                     fmt_speed(speed)
                                 )),

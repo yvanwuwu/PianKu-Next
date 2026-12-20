@@ -19,3 +19,9 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 urlencoding.workspace = true
 uuid.workspace = true
+
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+reqwest = { workspace = true, features = ["native-tls"] }
+
+[target.'cfg(not(any(target_os = "windows", target_os = "macos")))'.dependencies]
+reqwest = { workspace = true, features = ["rustls-tls"] }

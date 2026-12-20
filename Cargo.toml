@@ -22,12 +22,12 @@ anyhow = "1"
 axum = "0.8"
 dirs = "6"
 futures-util = "0.3"
-gpui-kit = "1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+gpui-kit = { version = "1", default-features = false, features = ["gpui-pre", "component", "assets"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tar = "0.4"
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "fs", "io-util", "process", "sync", "time", "signal"] }
 tokio-util = { version = "0.7", features = ["io"] }
 tower-http = { version = "0.6", features = ["cors"] }
 tracing = "0.1"
@@ -47,9 +47,17 @@ pianku-downloader = { path = "crates/pianku-downloader" }
 opt-level = 2
 
 [profile.release]
+# Fast multi-core release builds for daily iteration (no cross-crate LTO).
 opt-level = "z"
+lto = false
+strip = true
+panic = "abort"
+incremental = true
+
+[profile.dist]
+# Maximum single-threaded size optimization for final distribution builds:
+#   cargo build --profile dist -p pianku-ui
+inherits = "release"
 lto = "fat"
 codegen-units = 1
-strip = "symbols"
-panic = "abort"
 incremental = false

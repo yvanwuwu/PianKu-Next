@@ -2,6 +2,8 @@
 
 mod actions;
 mod format;
+mod mpv_player;
+mod preview;
 mod privacy;
 mod runtime;
 mod state;

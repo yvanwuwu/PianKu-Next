@@ -5,7 +5,9 @@
 //! - Clean Poster Cards: top-left dark code pill, bottom-right duration pill, 2-line title, blue actress + date
 
 use crate::format::{fmt_bytes, fmt_duration, fmt_unix_date};
-use crate::privacy::{blurred_image, blurred_title_bars, blurred_title_inline};
+use crate::privacy::{
+    blurred_image, blurred_title_bars, blurred_title_inline, vertical_poster_image,
+};
 use crate::runtime::UiRuntime;
 use crate::state::{AppStore, LayoutMode};
 use crate::theme::PianKuPalette;
@@ -15,7 +17,9 @@ use gpui_kit::{
     component::{
         ActiveTheme as _, Icon, IconName, Sizable as _,
         button::{Button, ButtonVariants as _},
-        h_flex, v_flex,
+        h_flex,
+        scroll::ScrollableElement as _,
+        v_flex,
     },
     div, img,
     prelude::FluentBuilder as _,
@@ -65,20 +69,29 @@ pub fn render_library_view(
     let layout = state.layout_mode;
     let vertical_poster = state.vertical_poster;
     let privacy_mode = state.privacy_mode;
+    let year_dropdown_open = state.year_dropdown_open;
+    let hover_preview_code = state.hover_preview_code.clone();
+    let hover_preview_frame = state.hover_preview_frame.clone();
+    let hover_preview_seg = state.hover_preview_seg;
+    let hover_preview_anchor = state.hover_preview_anchor;
+    let hover_preview_shown_at = state.hover_preview_shown_at;
     let selected_code = state.selected_code.clone();
     let lib_root = snap.library_root.clone().unwrap_or_default();
     let synced_text = fmt_unix_date(snap.last_exported_at);
 
     // Responsive column count matching original `minColWidth` (240px horiz / 175px vertical)
     let win_w: f32 = window.viewport_size().width.into();
+    let win_h: f32 = window.viewport_size().height.into();
     let sidebar_w = if state.sidebar_collapsed { 58.0 } else { 198.0 };
-    let detail_w = if state.detail_panel_open { 356.0 } else { 0.0 };
-    let avail_w = (win_w - sidebar_w - detail_w - 40.0).max(260.0);
-    let min_col = if vertical_poster { 185.0 } else { 256.0 };
+    let detail_w = if state.detail_panel_open { 384.0 } else { 0.0 };
+    let content_w = (win_w - sidebar_w - detail_w).max(300.0);
+    let content_h = (win_h - 46.0).max(300.0);
+    let avail_w = (content_w - 40.0).max(260.0);
+    let min_col = if vertical_poster { 175.0 } else { 240.0 };
     let cols = ((avail_w / min_col).floor() as usize).clamp(1, 7);
     let card_w = (avail_w - 16.0 * (cols.saturating_sub(1) as f32)) / (cols as f32);
     let cover_h = if vertical_poster {
-        (card_w * 1.42).clamp(220.0, 360.0)
+        (card_w * 1.5).clamp(240.0, 380.0)
     } else {
         (card_w * 0.625).clamp(150.0, 228.0)
     };
@@ -97,21 +110,12 @@ pub fn render_library_view(
         (QuickFilter::Favorite, "我的收藏", facets.fav_count),
     ];
 
-    let available_years: Vec<String> = facets.years.iter().map(|(y, _)| y.clone()).collect();
+    let year_facets = facets.years.clone();
     let cur_year = q.year.clone();
     let year_label = if cur_year.is_empty() || cur_year == "all" {
         "全部年份".to_string()
     } else {
         cur_year.clone()
-    };
-    let next_year = if available_years.is_empty() {
-        String::new()
-    } else if cur_year.is_empty() || cur_year == "all" {
-        available_years[0].clone()
-    } else if let Some(pos) = available_years.iter().position(|y| y == &cur_year) {
-        available_years.get(pos + 1).cloned().unwrap_or_default()
-    } else {
-        String::new()
     };
 
     let st_year = store.clone();
@@ -122,7 +126,10 @@ pub fn render_library_view(
     let store_for_list = store.clone();
     let scroll_handle_clone = scroll_handle.clone();
 
+    let st_year_close = store.clone();
+
     v_flex()
+        .relative()
         .flex_1()
         .h_full()
         .overflow_hidden()
@@ -208,8 +215,8 @@ pub fn render_library_view(
                                     )
                             }),
                         ))
-                        // Year selector pill (click cycles years; tooltip explains)
-                        .when(!available_years.is_empty(), |el| {
+                        // Year selector pill (opens real dropdown menu)
+                        .when(!year_facets.is_empty(), |el| {
                             el.child(
                                 h_flex()
                                     .id("year-select-pill")
@@ -220,7 +227,11 @@ pub fn render_library_view(
                                     .bg(theme.popover)
                                     .border_1()
                                     .border_color(if cur_year.is_empty() || cur_year == "all" {
-                                        theme.border
+                                        if year_dropdown_open {
+                                            theme.primary
+                                        } else {
+                                            theme.border
+                                        }
                                     } else {
                                         theme.primary
                                     })
@@ -237,7 +248,7 @@ pub fn render_library_view(
                                     )
                                     .on_click(move |_, _, cx: &mut App| {
                                         st_year.update(cx, |s, cx| {
-                                            s.set_year_filter(next_year.clone(), cx);
+                                            s.toggle_year_dropdown(cx);
                                         });
                                     }),
                             )
@@ -525,18 +536,24 @@ pub fn render_library_view(
                                     let end = (start + cols).min(st.filtered_indices.len());
                                     let mut row_el =
                                         h_flex().w_full().h(px(row_h)).pb(px(16.0)).gap(px(16.0));
-                                    for &vid_idx in &st.filtered_indices[start..end] {
+                                    for (col_idx, &vid_idx) in
+                                        st.filtered_indices[start..end].iter().enumerate()
+                                    {
                                         let video = &snap.videos[vid_idx];
                                         let cover = core.resolve_asset_path(&video.cover);
                                         let is_selected = selected_code
                                             .as_deref()
                                             .is_some_and(|c| c.eq_ignore_ascii_case(&video.code));
+                                        let card_cx =
+                                            20.0 + (col_idx as f32) * (card_w + 16.0) + card_w / 2.0;
                                         row_el = row_el.child(render_video_card(
                                             video,
                                             cover,
                                             cover_h,
+                                            card_cx,
                                             is_selected,
                                             privacy_mode,
+                                            vertical_poster,
                                             &store_for_list,
                                             cx,
                                         ));
@@ -576,6 +593,168 @@ pub fn render_library_view(
                 )
                 .into_any_element()
         })
+        // Floating Year Dropdown Menu Overlay
+        .when(year_dropdown_open && !year_facets.is_empty(), |el| {
+            let st_all = store.clone();
+            let is_all = cur_year.is_empty() || cur_year == "all";
+            let mut menu = v_flex()
+                .w(px(164.0))
+                .max_h(px(300.0))
+                .overflow_y_scrollbar()
+                .p_1p5()
+                .gap_0p5()
+                .rounded(px(10.0))
+                .bg(theme.popover)
+                .border_1()
+                .border_color(theme.border)
+                .shadow_lg()
+                .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
+                    cx.stop_propagation();
+                })
+                .child(
+                    h_flex()
+                        .id("year-opt-all")
+                        .px_2p5()
+                        .py_1p5()
+                        .rounded(px(6.0))
+                        .items_center()
+                        .justify_between()
+                        .cursor_pointer()
+                        .text_xs()
+                        .when(is_all, |e| {
+                            e.bg(theme.primary.opacity(0.12))
+                                .text_color(theme.primary)
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        })
+                        .when(!is_all, |e| {
+                            e.text_color(theme.foreground).hover(|s| s.bg(theme.muted))
+                        })
+                        .on_click(move |_, _, cx: &mut App| {
+                            st_all.update(cx, |s, cx| s.set_year_filter(String::new(), cx));
+                        })
+                        .child("全部年份")
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(total_videos.to_string()),
+                        ),
+                );
+
+            for (idx, (yr, cnt)) in year_facets.iter().enumerate() {
+                let active = cur_year == *yr;
+                let st_yr = store.clone();
+                let yr_val = yr.clone();
+                menu = menu.child(
+                    h_flex()
+                        .id(("year-opt", idx))
+                        .px_2p5()
+                        .py_1p5()
+                        .rounded(px(6.0))
+                        .items_center()
+                        .justify_between()
+                        .cursor_pointer()
+                        .text_xs()
+                        .when(active, |e| {
+                            e.bg(theme.primary.opacity(0.12))
+                                .text_color(theme.primary)
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        })
+                        .when(!active, |e| {
+                            e.text_color(theme.foreground).hover(|s| s.bg(theme.muted))
+                        })
+                        .on_click(move |_, _, cx: &mut App| {
+                            st_yr.update(cx, |s, cx| s.set_year_filter(yr_val.clone(), cx));
+                        })
+                        .child(yr.clone())
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(cnt.to_string()),
+                        ),
+                );
+            }
+
+            el.child(
+                div()
+                    .id("year-dropdown-backdrop")
+                    .absolute()
+                    .inset_0()
+                    .on_mouse_down(gpui_kit::MouseButton::Left, move |_, _, cx| {
+                        st_year_close.update(cx, |s, cx| s.close_year_dropdown(cx));
+                    })
+                    .child(div().absolute().top(px(46.0)).left(px(452.0)).child(menu)),
+            )
+        })
+        // Floating 16:9 Live Video Hover Preview centered over hovered card with smooth pop-in animation
+        .when(!privacy_mode, |el| {
+            el.when_some(hover_preview_frame, |el, frame| {
+                let code_lbl = hover_preview_code.clone().unwrap_or_default();
+                let code_click = code_lbl.clone();
+                let st_pop_hover = store.clone();
+                let st_pop_click = store.clone();
+
+                // Cubic ease-out pop-in animation (0.85 -> 1.0 scale & 0.0 -> 1.0 opacity over 180ms)
+                let t = hover_preview_shown_at
+                    .map(|st| (st.elapsed().as_secs_f32() / 0.18).clamp(0.0, 1.0))
+                    .unwrap_or(1.0);
+                let ease = 1.0 - (1.0 - t).powi(3);
+                let base_w = (card_w * 1.48).clamp(352.0, 440.0).min(content_w - 24.0);
+                let base_h = base_w * 9.0 / 16.0;
+                let pop_w = base_w * (0.85 + 0.15 * ease);
+                let pop_h = base_h * (0.85 + 0.15 * ease);
+
+                let (anchor_x, anchor_y) =
+                    hover_preview_anchor.unwrap_or((content_w / 2.0, content_h / 2.0));
+                let pad = 12.0f32;
+                let left = (anchor_x - pop_w / 2.0).clamp(pad, (content_w - pop_w - pad).max(pad));
+                let top = (anchor_y - pop_h / 2.0).clamp(pad, (content_h - pop_h - pad).max(pad));
+
+                el.child(
+                    div()
+                        .id("hover-preview-popover")
+                        .absolute()
+                        .left(px(left))
+                        .top(px(top))
+                        .w(px(pop_w))
+                        .h(px(pop_h))
+                        .opacity(ease)
+                        .rounded(px(10.0))
+                        .bg(rgb(0x0D0F14))
+                        .border_1()
+                        .border_color(rgba(0xFFFFFF36))
+                        .shadow_2xl()
+                        .overflow_hidden()
+                        .cursor_pointer()
+                        .on_hover(move |hovered, _, cx: &mut App| {
+                            st_pop_hover.update(cx, |s, cx| s.set_hover_popover(*hovered, cx));
+                        })
+                        .on_click(move |_, _, cx: &mut App| {
+                            st_pop_click.update(cx, |s, cx| {
+                                s.select_video(code_click.clone(), true, cx);
+                            });
+                        })
+                        .child(img(frame).size_full().object_fit(ObjectFit::Contain))
+                        .child(
+                            h_flex()
+                                .absolute()
+                                .left_2()
+                                .right_2()
+                                .bottom_2()
+                                .gap_1()
+                                .children((0..crate::preview::PREVIEW_BUCKETS).map(|i| {
+                                    let on = i < hover_preview_seg;
+                                    div().flex_1().h(px(3.0)).rounded(px(2.0)).bg(if on {
+                                        theme.primary
+                                    } else {
+                                        rgba(0xFFFFFF44).into()
+                                    })
+                                })),
+                        ),
+                )
+            })
+        })
         .into_any_element()
 }
 
@@ -583,16 +762,23 @@ fn render_video_card(
     video: &LibraryVideoItem,
     cover_path: Option<PathBuf>,
     cover_h: f32,
+    card_cx: f32,
     is_selected: bool,
     privacy_mode: bool,
+    vertical_poster: bool,
     store: &Entity<AppStore>,
     cx: &App,
 ) -> impl IntoElement {
     let theme = cx.theme();
     let palette = cx.global::<PianKuPalette>();
     let code_sel = video.code.clone();
+    let code_hover = video.code.clone();
+    let code_move = video.code.clone();
+    let can_preview = !privacy_mode && video.file_status == "available";
     let actress_click = video.actress.clone();
     let store_sel = store.clone();
+    let store_hover = store.clone();
+    let store_move = store.clone();
     let store_actress = store.clone();
 
     let display_title = if video.title.is_empty() {
@@ -602,6 +788,11 @@ fn render_video_card(
     };
     let blurred_cover = if privacy_mode {
         cover_path.as_deref().and_then(blurred_image)
+    } else {
+        None
+    };
+    let vertical_cover = if !privacy_mode && vertical_poster {
+        cover_path.as_deref().and_then(vertical_poster_image)
     } else {
         None
     };
@@ -627,6 +818,20 @@ fn render_video_card(
         .on_click(move |_, _, cx: &mut App| {
             store_sel.update(cx, |s, cx| s.select_video(code_sel.clone(), true, cx));
         })
+        .when(can_preview, |el| {
+            el.on_mouse_move(move |ev: &gpui_kit::MouseMoveEvent, _, cx: &mut App| {
+                let py: f32 = ev.position.y.into();
+                let anchor_y = (py - 46.0).max(80.0);
+                store_move.update(cx, |s, cx| {
+                    s.start_hover_preview(code_move.clone(), (card_cx, anchor_y), cx);
+                });
+            })
+            .on_hover(move |hovered, _, cx: &mut App| {
+                if !*hovered {
+                    store_hover.update(cx, |s, cx| s.stop_hover_card(&code_hover, cx));
+                }
+            })
+        })
         // Poster Cover
         .child(
             div()
@@ -635,7 +840,12 @@ fn render_video_card(
                 .w_full()
                 .bg(theme.muted)
                 .overflow_hidden()
-                .when(!privacy_mode, |el| {
+                .when(!privacy_mode && vertical_poster, |el| {
+                    el.when_some(vertical_cover, |el, vimg| {
+                        el.child(img(vimg).size_full().object_fit(ObjectFit::Cover))
+                    })
+                })
+                .when(!privacy_mode && !vertical_poster, |el| {
                     el.when_some(cover_path, |el, path| {
                         el.child(img(path).size_full().object_fit(ObjectFit::Cover))
                     })

@@ -3,7 +3,7 @@
 //! Colors match `design/tokens.json` (Light A & Dark C).
 
 use gpui_kit::{
-    App, Global, Hsla, Window, WindowAppearance,
+    App, Global, Hsla, Window,
     component::{Theme, ThemeMode},
     rgb,
 };
@@ -83,20 +83,8 @@ impl PianKuPalette {
     }
 }
 
-pub fn resolve_theme_mode(pref: ThemePref, window: Option<&Window>, cx: &App) -> ThemeMode {
-    match pref {
-        ThemePref::Light => ThemeMode::Light,
-        ThemePref::Dark => ThemeMode::Dark,
-        ThemePref::System => {
-            let appearance = window
-                .map(|w| w.appearance())
-                .unwrap_or_else(|| cx.window_appearance());
-            match appearance {
-                WindowAppearance::Dark | WindowAppearance::VibrantDark => ThemeMode::Dark,
-                WindowAppearance::Light | WindowAppearance::VibrantLight => ThemeMode::Light,
-            }
-        }
-    }
+pub fn resolve_theme_mode(_pref: ThemePref, _window: Option<&Window>, _cx: &App) -> ThemeMode {
+    ThemeMode::Light
 }
 
 /// Applies PianKu's token palette to `gpui-kit`'s global `Theme`.
