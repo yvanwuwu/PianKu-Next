@@ -9,7 +9,7 @@ use crate::ui::{
     actresses_view::render_actresses_view, cloud_view::render_cloud_view,
     detail_panel::render_detail_panel, download_popover::render_download_popover_overlay,
     downloads_view::render_downloads_view, library_view::render_library_view,
-    nav_rail::render_nav_rail, settings_view::render_settings_view, title_bar::render_title_bar,
+    nav_rail::render_nav_rail, settings_view::SettingsView, title_bar::render_title_bar,
     uploads_view::render_uploads_view, windows,
 };
 use gpui_kit::{
@@ -30,6 +30,7 @@ use pianku_core::store::VideoUserMetaPatch;
 pub struct AppShell {
     store: Entity<AppStore>,
     search_input: Entity<InputState>,
+    settings_view: Entity<SettingsView>,
     library_scroll: UniformListScrollHandle,
     focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
@@ -46,6 +47,7 @@ impl AppShell {
         let search_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder("搜索番号 / 标题 / 演员 / 别名 / 标签...")
         });
+        let settings_view = cx.new(|cx| SettingsView::new(store.clone(), window, cx));
 
         let mut subscriptions = Vec::new();
         subscriptions.push(cx.observe(&store, |_, _, cx| cx.notify()));
@@ -91,6 +93,7 @@ impl AppShell {
         Self {
             store,
             search_input,
+            settings_view,
             library_scroll: UniformListScrollHandle::new(),
             focus_handle,
             _subscriptions: subscriptions,
@@ -183,7 +186,7 @@ impl Render for AppShell {
             MainTab::Downloads => render_downloads_view(&self.store, window, cx).into_any_element(),
             MainTab::Uploads => render_uploads_view(&self.store, window, cx).into_any_element(),
             MainTab::Cloud => render_cloud_view(&self.store, window, cx).into_any_element(),
-            MainTab::Settings => render_settings_view(&self.store, window, cx).into_any_element(),
+            MainTab::Settings => self.settings_view.clone().into_any_element(),
         };
 
         let bg = cx.theme().background;
